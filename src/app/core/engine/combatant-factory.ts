@@ -216,6 +216,7 @@ export function playerCombatant(
       element: 0, weaponType, weaponElement: build.weaponElement, isBoss: false,
       ammo: ammo ? { element: ammo.element, skillIds: cat.ammoSkillIds } : undefined,
       fightTemp: fightTempFrom(cat.fightTemp.sources, activeEffects(build, cat)),
+      skillLevels: build.passives ?? {},
     },
     contributions,
   };

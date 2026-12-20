@@ -4,7 +4,7 @@ This file describes every feature of the ROC Damage Calculator: what you can set
 result, which data file it reads, and where the calculator has to infer a value. How to run the project and how the
 code is organised is in [../README.md](../README.md).
 
-Data version: game client 1.2.3.115. File names in this document are in `public/data` unless a path says otherwise,
+Data version: game client 1.2.3.153 (hot update of 2026-12-18), extracted 2026-12-20. File names in this document are in `public/data` unless a path says otherwise,
 and the counts are the sizes of those files.
 
 ## Pages
@@ -12,10 +12,10 @@ and the counts are the sizes of those files.
 | Page | Route | Purpose |
 |---|---|---|
 | Calculator | `#/` | Build a character, pick a target and an attack, read the damage. `#/?monster=<id>` opens it with that monster as the target |
-| Monsters | `#/monsters` | All 995 monsters: level, rank, race, element, size, HP; open one for its final stats and skills, or send it to the calculator |
+| Monsters | `#/monsters` | All 1,008 monsters: level, rank, race, element, size, HP; open one for its final stats and skills, or send it to the calculator |
 | Equipment | `#/equipment` | Every wearable item with the rules the equipment editor uses |
 | Cards | `#/cards` | All 1,757 cards with effects, album bonus and "+" versions |
-| Player skills | `#/skills/player` | Browse job skills, card skills and equipment skills (Skill type filter) |
+| Player skills | `#/skills/player` | Browse job skills, card skills, equipment skills and buffs triggered by gear (Skill type filter) |
 | Monster skills | `#/skills/monster` | Browse the 1,398 skills monsters use |
 | Stalker Copy | `#/stalker-copy` | Which monster teaches which skill to a Stalker |
 
@@ -27,7 +27,7 @@ page with Previous, numbered pages and Next. On wider screens an item's main row
 with a firm line between items; on a phone (40em, 640px at default settings, or narrower) each item becomes a card
 with labelled fields.
 
-All pages load the same master data once: 42 JSON files, about 11 MB before compression. While it loads, each page
+All pages load the same master data once: 46 JSON files, about 12 MB before compression. While it loads, each page
 shows a loading message; if a file fails, it shows the error and a retry button.
 
 ## Scope: Ragnarok Origin Classic only
@@ -152,7 +152,7 @@ calls them feathers.
 
 #### Passive skills
 
-The skill tree of the job line (156 passives, `passive-skills.json`). Each passive takes a level. A weapon-type
+The skill tree of the job line (158 passives, `passive-skills.json`). Each passive takes a level. A weapon-type
 passive counts only with that weapon, a mounted bonus only while riding.
 
 #### Pet
@@ -184,7 +184,7 @@ the panel shows what each entry grants.
 | Divine Armament: Seasonal | `divine-armament.json` | Permanent Stats of every season, Seasonal Stats of the current season |
 | Medals | `medals.json` | Level of each medal |
 | Guild skills | `guild-skills.json` | Level of each type 1 guild skill (4 skills) |
-| Buffs, Debuffs | `buffs-all.json`, `script-buffs.json` (6,945 buffs) | Buffs on this unit, with stack count where it applies |
+| Buffs, Debuffs | `buffs-all.json`, `script-buffs.json` (7,031 buffs) | Buffs on this unit, with stack count where it applies |
 | Manual attributes | none | Any attribute by id and value, for anything the data does not cover |
 
 Divine Armament: Seasonal follows the in-game help text: Permanent Stats from all seasons always count, and the
@@ -277,13 +277,20 @@ needs that item at the required refine.
 - Search by skill name or id (`skills.json`). Player skills filter by job; monster skills filter by the monsters that
   use them (name or id, rank, race, element, size, level).
 - Player skills has a "Skill type" filter:
-  - Job skills (default): the 409 skills the 40 jobs learn, with the Job filter.
+  - Job skills (default): the 413 skills the 40 jobs learn, with the Job filter.
   - Card skills: the 11 skills a worn card lets you use, for example Hiding Lv.1 (Smokie), Teleport Lv.1 (Creamy),
     Heal Lv.1 (Vitata) or Lv.2 (Aether Card: Vitata), Magnum Break Lv.3 (Marine Sphere). The "Granted by card"
     column names every card version and the level it gives (`grantedBy` in `skills.json`: CardAttr entry type 4, or
     the `GetSkillBuff` script). They are not listed under any job.
   - Equipment skills: skills a piece of equipment grants. No equipment in the data grants one, so the list says so.
     Card or equipment is decided by where the granting item is (`cardById` or `equipById`).
+  - Buffs triggered by gear: every card, equipment and Inscription gem effect whose script adds a buff (procs such
+    as Stun or Burn on hit, the Demon Soul Crystal - Destiny dice roll), with the effect text and, per buff, its
+    name, description, duration, stacks and attribute changes. Buffs that a buff adds in turn are indented under it
+    (Dice - Decay Domain adds the Dice - Decay debuff on enemies). Search matches the item or a buff name.
+    Rule: AddBuff (effect type 6) lines and `buff*=` arguments of Lua trigger lines (type 11), not `del*` or
+    level arguments (`core/engine/gear-buffs.ts`); buff details come from `gear-buffs.json`, which loads only
+    when this view opens. Chances and cooldowns are in the effect text only. The view only lists the buffs; what the calculator counts is unchanged.
 - Element source per skill, also usable as a filter: follows the weapon, follows the arrow, own fixed element, forced
   neutral, or neutral spell (`core/engine/skill-element.ts`). Treating an element value of 0 as "follows the weapon"
   is inferred.

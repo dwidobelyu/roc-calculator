@@ -18,15 +18,15 @@ export const SCRIPT_DOCS: Readonly<Record<string, ScriptDoc>> = {
   // Generic
   CommonSkillCritCalc: { line: 1709, summary: `Normal attack. ${CORE}. Can crit (x1.5 x crit damage %). Uses the normal hit/flee roll.` },
   PhysicalSkillCalc: { line: 1801, summary: `Physical skill. ${CORE}. Never crits; uses the skill hit/flee roll.` },
-  PhysicalSkillCalcCanCri: { line: 2072, summary: `Physical skill that can crit. ${CORE}. Crit chance = CRIT x cripara + cripro - target CRIT RES (PVEConfigData).` },
+  PhysicalSkillCalcCanCri: { line: 2072, summary: `Physical skill that can crit. ${CORE}. Crit chance = CRIT x cripara + cripro - target CRIT RES (PVEConfigData). Of the gear extra-damage rates only XJWW applies.` },
   PhysicalSkillCalcReal: { line: 2246, summary: 'Physical "true" damage: same core but ignores hard DEF, soft DEF and the PvE/PvP multiplier.' },
-  MagicSkillCalc: { line: 2273, summary: 'Spell. (MATK + weapon MATK) x race/size/element % x element table x skill ratio x hard MDEF x target-class bonus, minus soft MDEF. No crit, no flee roll.' },
+  MagicSkillCalc: { line: 2273, summary: 'Spell. (MATK + weapon MATK) x race/size/element % x element table x skill ratio x hard MDEF x target-class bonus, minus soft MDEF. No crit, no flee roll. Napalm Vulcan adds min(VIT, 200) / 100 to its ratio (game 1.2.3.153).' },
 
   // Physical
   PhysicalSkillCalcStr: { line: 13568, summary: 'Generic physical with skill ratio x (1 + STR / 500).' },
   ShieldCommon: { line: 11503, summary: 'Generic physical plus the shield ATK part.', skipped: 'Shield ATK (taken as 0).' },
-  ShieldCommonHMT: { line: 11557, summary: 'Shield skill: skill ratio x (1 + 1.5 x VIT / (VIT + 200)).' },
-  ShieldBoomerangHMT: { line: 11289, summary: 'Shield Boomerang: skill ratio x (1 + 1.5 x VIT / (VIT + 200)).' },
+  ShieldCommonHMT: { line: 11557, summary: 'Shield skill: (skill ratio + gear SHIELD_SKILLPER_ADD) x (1 + 1.5 x VIT / (VIT + 200)).' },
+  ShieldBoomerangHMT: { line: 11289, summary: 'Shield Boomerang: (skill ratio + gear SHIELD_SKILLPER_ADD) x (1 + 1.5 x VIT / (VIT + 200)).' },
   HolyCross: { line: 11145, summary: 'Holy Cross: skill ratio x 2 with a two-handed spear (weapon type 5); ignores DEF.' },
   HolyCrossHMT: { line: 11177, summary: 'Holy Cross (HMT): skill ratio x 2 with a two-handed spear; hard DEF applies.' },
   OccultImpaction: { line: 9541, summary: 'Investigate: skill ratio + target DEF / 200 (more DEF, more damage); no flee roll.' },
@@ -36,6 +36,10 @@ export const SCRIPT_DOCS: Readonly<Record<string, ScriptDoc>> = {
   ChainCrushCombo: { line: 9746, summary: 'Chain Crush Combo: skill ratio x (1 + 15% per spirit sphere above 2, max 3).' },
   ThrowSpiritSphere: { line: 9664, summary: 'Throw Spirit Sphere: damage x spirit spheres; no flee roll.' },
   SoulDestroyerHMT: { line: 9999, summary: 'Soul Breaker: physical part + INT x 5 x ratio magic part; damage deepen averaged; x0.5 in PvP.' },
+  SoulDestroyerMixedMagic: {
+    line: 10309,
+    summary: 'Soul Breaker as a spell (game 1.2.3.153): half of status ATK, weapon ATK and refine ATK join the MATK terms; skill ratio + min(INT / 100 + STR / 200, 2.5 + gear limit); then the spell formula with hard and soft MDEF.',
+  },
   QiangSuanGongJi: { line: 11994, summary: 'Acid Terror: generic physical.' },
   QiangSuanHuoYanPingHMT: { line: 12197, summary: 'Acid Demonstration: (2 x ATK + weapon ATK) x (1 + target VIT / vitpara) x modifiers x ratio; magic multiplier chain.' },
   EmohuoyanPhy: { line: 12308, summary: 'Demonic Fire: physical parts.', skipped: 'Only parts 2 and 3 are computed.' },
@@ -47,6 +51,16 @@ export const SCRIPT_DOCS: Readonly<Record<string, ScriptDoc>> = {
   ZhongJi: { line: 4048, summary: 'Smite: flat damage; 0 against race 10; no damage float or PvP chain.' },
   ShanDianChongJi: { line: 18141, summary: 'Blitz Beat: (80 + 2 x DEX / 3 + INT + ATK) x modifiers x ratio; element bonus capped at 1.3; DEF only in PvP.' },
   SniperStrike: { line: 10134, summary: 'Sniping Shot: generic physical with the normal flee and crit roll.' },
+  ShanDianChongJi_Archer: {
+    line: 18598,
+    summary: 'Blitz Beat (game 1.2.3.153): (11 x DEX + 4 x LUK + 3.3 x refine) x Blitz Beat level factor (0.5 to 1) + Steel Crow ATK% x (2 x ATK + weapon ATK), both x damage-up (incl. crit damage / 5), element (capped at 1.3), race and size %. The skill ratio is not used. DEF on the lightning part only in PvP. Crits only with buff 4048: CRIT / 4 vs CRIT RES; Burst Claw adds crit damage.',
+    skipped: 'Crit chance x2 against a sleeping target.',
+  },
+  ShanDianChongJi_Archer_Sonic: {
+    line: 18738,
+    summary: 'Sonic Blast (game 1.2.3.153): the Blitz Beat falcon formula with the lightning part x (1 + 0.2 x Sonic Blast level) and the Steel Crow part x half of that.',
+    skipped: 'Crit chance x2 against a sleeping target.',
+  },
 
   // Magic
   ShuangBeiTouZhi: { line: 13033, summary: 'Bolt spells: generic magic per bolt; part 2 is the Double Cast echo (DAMPer, +25% PvE), part 3 a second echo with buff 62702.', skipped: 'Buff 6239 blocking the echoes; buff 202683 random damage roll.' },

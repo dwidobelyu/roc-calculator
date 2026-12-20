@@ -1,6 +1,5 @@
-import { Attr } from '../../../models/attr';
 import { physicalTotal } from '../formula';
-import { SpecialFormula, ca } from './common';
+import { SpecialFormula } from './common';
 
 const normal = (script: string, label: string, raw: SpecialFormula['raw']) =>
   new SpecialFormula({ script, label, kind: 'normal', flee: 'normal', canCrit: true, raw });
@@ -10,8 +9,7 @@ export const NORMAL_FORMULAS: readonly SpecialFormula[] = [
   normal('ErDaoLianJi', 'Normal attack (Thief line)', (m, s, F, ctx) => {
     // katar off-hand = 1 + damage x DeputyDam, and DeputyDam needs skill 500010
     if (ctx.segment > 0 && ctx.attacker.weaponType === 16) return 0;
-    // shortcut: in PvP buildModifiers compresses weapon + refine together, so this halves the uncompressed weapon ATK
-    const weaponAtk = m.weaponAtk - ca(ctx, Attr.WEAPON_ATK_FINAL) / 2;
+    const weaponAtk = m.weaponAtk - m.wuqiAtk / 2;
     return physicalTotal({ ...m, weaponAtk }, s, F);
   }),
   /** DC:17901 Novice-line attack; skipped skill 1000014 double attack roll. */
