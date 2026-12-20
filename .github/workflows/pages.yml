@@ -46,7 +46,7 @@ jobs:
       # same Node version as the Dockerfile
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.15.0
+          node-version: 26.15.1
           cache: npm
       - run: npm ci
       # the app reads its version from package.json; the bump stays in this build only

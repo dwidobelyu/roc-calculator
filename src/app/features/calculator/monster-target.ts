@@ -67,7 +67,7 @@ export interface MonsterTargetState {
         </app-section-panel>
       }
     } @else {
-      <p class="empty">Pick a monster to see its stats. The list holds the 979 field and handbook monsters.</p>
+      <p class="empty">Pick a monster to see its stats. The list holds the field and handbook monsters, the Emperium and the transfigure units and forms.</p>
     }
   `,
 })
