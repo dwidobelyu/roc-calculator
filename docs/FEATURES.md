@@ -12,7 +12,7 @@ and the counts are the sizes of those files.
 | Page | Route | Purpose |
 |---|---|---|
 | Calculator | `#/` | Build a character, pick a target and an attack, read the damage. `#/?monster=<id>` opens it with that monster as the target |
-| Monsters | `#/monsters` | 1,008 field and handbook monsters and 49 event monsters (Guild League, Guild Siege, Ranked 5v5): level, rank, race, element, size, HP; open one for its final stats and skills, or send it to the calculator |
+| Monsters | `#/monsters` | 1,008 field and handbook monsters and 49 event monsters (Guild League, Guild Siege, Ranked 5v5): level, rank, race, element, size; "Details" opens its final stats and skills, or send it to the calculator |
 | Equipment | `#/equipment` | Every wearable item with the rules the equipment editor uses |
 | Cards | `#/cards` | The 294 Card Handbook cards with effects and album bonus |
 | Player skills | `#/skills/player` | Browse job skills, card skills and card buff effects, Inscription gem effects and event skills used while transformed (Skill type filter) |
@@ -268,9 +268,9 @@ needs that item at the required refine.
 ## Monsters
 
 - Filters: name or id, rank (Normal, Mini-boss, MVP, ...), race, element, size, level range, "only monsters in
-  the in-game handbook", and Event:
+  the in-game handbook", and Monster type, like the skill pages:
   - All monsters (default, so a name search also finds event monsters such as Fenrir or AFV), Regular monsters
-    (the field and handbook monsters), or event monsters: all events, or one event.
+    (the field and handbook monsters), or Event monsters, which adds an "Event" filter (any event or one).
   - Event monsters: Event monsters carry `event` in `monsters.json`; the game has no column linking a mode
     to its units or forms, so the lists are set by hand in the extractor (`z_core.js` `EVENT_UNITS`, `EVENT_BUFFS`).
     `transfigure` says what a row is: `'unit'` an AI unit of the mode, `'player'` a form a player turns into (stats
@@ -287,9 +287,14 @@ needs that item at the required refine.
     left out. Quest, story, job-change, NPC and limited-time event transfigures are left out, and so are the
     Transformation Items (Chimera, Owl Baron, Dark Lord, Bloody Knight), which change looks only. The calculator does
     not apply the mode rules (fixed AFV damage, Emperium hit cap, Vigrid level scaling).
-- Per monster: level, rank, race / element / size and HP. "Stats and skills" shows the final stats from the same
-  code the calculator uses (`monsterCombatant`), computed only when opened, and the monster's skills with levels.
-- "Use as target in Calculator" opens the calculator with that monster as the target.
+- Per monster: level, rank and race / element / size. "Details" opens a dialog (native `<dialog>`, Esc or Close
+  shuts it) laid out like the calculator's monster target: the facts list (level, rank, race, element, size, and
+  the event) and the "Monster stats" panel with the final stats from the same code the calculator uses
+  (`monsterCombatant`, table stats: the dialog has no content-scaling editor for dynamic monsters), computed only when
+  opened, the mode note for event monsters, and the monster's skills in the same table as Monster skills (damage,
+  type and element, cast / cooldown / SP, calculator status, description, effects), without the Monsters column.
+  Every monster skill has one level, so "at max level" is the level the monster uses. The table is one component,
+  `features/skills/skill-table.ts`, shared by both pages. "Use as target in Calculator" in the dialog opens the calculator with that monster as the target.
 
 ## Player skills and Monster skills
 

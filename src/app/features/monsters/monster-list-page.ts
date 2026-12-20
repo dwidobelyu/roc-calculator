@@ -5,11 +5,13 @@ import { monsterCombatant } from '../../core/engine/combatant-factory';
 import {
   EMPTY_MONSTER_FILTER, ALL_MONSTERS, ANY_EVENT, MonsterFilterState, eventNames, matchesEvent, matchesMonster,
 } from '../../core/engine/monster-filter';
-import { MonsterEntry } from '../../core/models/master-data.models';
+import { MonsterEntry, SkillEntry } from '../../core/models/master-data.models';
 import { Catalog, CatalogService } from '../../core/services/catalog.service';
 import { LoadState } from '../../shared/components/load-state';
 import { MonsterFilter } from '../../shared/components/monster-filter';
 import { Pager } from '../../shared/components/pager';
+import { SectionPanel } from '../../shared/components/section-panel';
+import { SkillTable } from '../skills/skill-table';
 import { StatsSummary } from '../calculator/stats-summary';
 
 const PAGE = 50;
@@ -24,7 +26,34 @@ const VIGRID_BOSSES = new Set([90501, 90502, 90503, 90504]);
  */
 @Component({
   selector: 'app-monster-list-page',
-  imports: [LoadState, MonsterFilter, Pager, RouterLink, StatsSummary],
+  imports: [LoadState, MonsterFilter, Pager, RouterLink, SectionPanel, SkillTable, StatsSummary],
+  styles: `
+    .monster-dialog {
+      width: min(64rem, calc(100vw - 2rem));
+      max-height: calc(100vh - 2rem);
+      padding: var(--gap);
+      color: var(--ink);
+      background: var(--surface);
+      border: var(--hair) solid var(--line);
+      border-radius: var(--radius);
+    }
+    .monster-dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+    /* sticks to the top of the scrolling dialog so Close stays in reach; the negative offsets cover the dialog padding */
+    .dialog-head {
+      position: sticky;
+      top: calc(-1 * var(--gap));
+      z-index: 1;
+      display: flex;
+      gap: var(--gap);
+      align-items: center;
+      justify-content: space-between;
+      margin: calc(-1 * var(--gap)) calc(-1 * var(--gap)) var(--gap);
+      padding: 0.75rem var(--gap);
+      background: var(--surface);
+      border-bottom: var(--hair) solid var(--line);
+    }
+    .dialog-head h3 { margin: 0; }
+  `,
   template: `
     <h2>Monsters</h2>
     <p class="muted">
@@ -35,16 +64,24 @@ const VIGRID_BOSSES = new Set([90501, 90502, 90503, 90504]);
     @if (catalogService.current(); as cat) {
       <app-monster-filter [enums]="cat.enums" [filter]="filter()" (filterChange)="setFilter($event)" legend="Find a monster" />
       <label class="field">
-        <span class="field-label">Event</span>
-        <select [value]="event()" (change)="setEvent($any($event.target).value)">
-          <option [value]="ALL_MONSTERS">All monsters</option>
-          <option value="">Regular monsters</option>
-          <option [value]="ANY_EVENT">Event monsters: all events</option>
-          @for (e of events(); track e) {
-            <option [value]="e">{{ e }}</option>
-          }
+        <span class="field-label">Monster type</span>
+        <select [value]="type()" (change)="setType($any($event.target).value)">
+          <option value="all">All monsters</option>
+          <option value="regular">Regular monsters</option>
+          <option value="event">Event monsters</option>
         </select>
       </label>
+      @if (type() === 'event') {
+        <label class="field">
+          <span class="field-label">Event</span>
+          <select [value]="event()" (change)="setEvent($any($event.target).value)">
+            <option value="">Any event</option>
+            @for (e of events(); track e) {
+              <option [value]="e">{{ e }}</option>
+            }
+          </select>
+        </label>
+      }
       <label class="check">
         <input type="checkbox" [checked]="handbookOnly()" (change)="setHandbookOnly($any($event.target).checked)" />
         Only monsters listed in the in-game handbook
@@ -57,7 +94,7 @@ const VIGRID_BOSSES = new Set([90501, 90502, 90503, 90504]);
             <thead>
               <tr>
                 <th scope="col">Monster</th><th scope="col">Level</th><th scope="col">Rank</th>
-                <th scope="col">Race / element / size</th><th scope="col">HP</th>
+                <th scope="col">Race / element / size</th><th scope="col">Details</th>
               </tr>
             </thead>
             <tbody>
@@ -67,30 +104,8 @@ const VIGRID_BOSSES = new Set([90501, 90502, 90503, 90504]);
                   <td class="num" data-label="Level">{{ m.level }}</td>
                   <td data-label="Rank">{{ rank(m) }}</td>
                   <td data-label="Race / element / size">{{ traits(cat, m) }}</td>
-                  <td class="num" data-label="HP">{{ (m.stats['BaseHP'] ?? 0).toLocaleString() }}</td>
-                </tr>
-                <tr class="desc-row">
-                  <td colspan="5">
-                    <details #d (toggle)="toggle(m.id, d.open)">
-                      <summary>Stats and skills of {{ m.name }}</summary>
-                      @if (open().has(m.id)) {
-                        @if (note(m); as n) {
-                          <p class="small">{{ n }}</p>
-                        }
-                        <app-stats-summary [combatant]="unit(cat, m)" />
-                        <h3 class="sub-head">Skills</h3>
-                        @if (m.skills.length) {
-                          <ul class="small">
-                            @for (s of m.skills; track $index) {
-                              <li>{{ cat.skillById.get(s.id)?.name ?? 'Skill #' + s.id }} Lv.{{ s.level }}</li>
-                            }
-                          </ul>
-                        } @else {
-                          <p class="small muted">No skill in the data; it uses normal attacks.</p>
-                        }
-                      }
-                    </details>
-                    <a class="button ghost" routerLink="/" [queryParams]="{ monster: m.id }">Use as target in Calculator</a>
+                  <td>
+                    <button type="button" class="button ghost" (click)="show(m, dlg)" [attr.aria-label]="'Details of ' + m.name">Details</button>
                   </td>
                 </tr>
               }
@@ -101,6 +116,35 @@ const VIGRID_BOSSES = new Set([90501, 90502, 90503, 90504]);
       } @else {
         <p class="empty">No monster matches these filters.</p>
       }
+      <dialog #dlg class="monster-dialog" aria-labelledby="monster-dialog-title" (close)="selected.set(null)">
+        @if (selected(); as m) {
+          <div class="dialog-head">
+            <h3 id="monster-dialog-title">{{ m.name }} <span class="muted small">#{{ m.id }}</span></h3>
+            <button type="button" class="button ghost" (click)="dlg.close()">Close</button>
+          </div>
+          <dl class="facts">
+            @for (f of facts(cat, m); track f[0]) {
+              <div><dt>{{ f[0] }}</dt><dd>{{ f[1] }}</dd></div>
+            }
+          </dl>
+          @if (note(m); as n) {
+            <p class="small">{{ n }}</p>
+          }
+          <app-section-panel title="Monster stats" [open]="true">
+            <app-stats-summary [combatant]="unit(cat, m)" />
+          </app-section-panel>
+          <h4 class="sub-head">Skills</h4>
+          @if (m.skills.length) {
+            <app-skill-table [skills]="selectedSkills().found" [catalog]="cat" />
+            @if (selectedSkills().missing.length) {
+              <p class="small muted">Not in the skill data: {{ selectedSkills().missing.join(', ') }}.</p>
+            }
+          } @else {
+            <p class="small muted">No skill in the data; it uses normal attacks.</p>
+          }
+          <p><a class="button" routerLink="/" [queryParams]="{ monster: m.id }">Use as target in Calculator</a></p>
+        }
+      </dialog>
     } @else {
       <app-load-state />
     }
@@ -110,22 +154,42 @@ export class MonsterListPage {
   protected readonly catalogService = inject(CatalogService);
   protected readonly filter = signal<MonsterFilterState>(EMPTY_MONSTER_FILTER);
   protected readonly handbookOnly = signal(false);
-  /** ALL_MONSTERS (default, so a search finds event monsters too), '' = regular, ANY_EVENT = every event, or one event. */
-  protected readonly event = signal(ALL_MONSTERS);
-  protected readonly ANY_EVENT = ANY_EVENT;
-  protected readonly ALL_MONSTERS = ALL_MONSTERS;
+  /** 'all' is the default, so a name search finds event monsters too. */
+  protected readonly type = signal<'all' | 'regular' | 'event'>('all');
+  /** Event monsters only: one event, '' = any event. */
+  protected readonly event = signal('');
+  /** The matchesEvent value for the chosen type and event. */
+  private readonly eventFilter = computed(() =>
+    this.type() === 'all' ? ALL_MONSTERS : this.type() === 'regular' ? '' : this.event() || ANY_EVENT);
   protected readonly events = computed(() => eventNames(this.catalogService.current()?.monsters ?? []));
   /** Current page, 0-based; every filter change goes back to page 1. */
   protected readonly page = signal(0);
-  /** Monsters whose details are open; their stats are computed only then. */
-  protected readonly open = signal(new Set<number>());
+  /** Monster shown in the details dialog; its stats are computed only then. */
+  protected readonly selected = signal<MonsterEntry | null>(null);
+  /** The selected monster's skills for the skill table (every monster skill has one level), and ids not in the data. */
+  protected readonly selectedSkills = computed(() => {
+    const cat = this.catalogService.current();
+    const found: SkillEntry[] = [];
+    const missing: string[] = [];
+    for (const s of this.selected()?.skills ?? []) {
+      const sk = cat?.skillById.get(s.id);
+      if (sk) found.push(sk); else missing.push(`#${s.id} Lv.${s.level}`);
+    }
+    return { found, missing };
+  });
   protected readonly PAGE = PAGE;
 
   protected readonly filtered = computed(() => {
     const all = this.catalogService.current()?.monsters ?? [];
     const f = this.filter();
-    return all.filter((m) => matchesEvent(m, this.event()) && (!this.handbookOnly() || m.inHandbook) && matchesMonster(m, f));
+    return all.filter((m) => matchesEvent(m, this.eventFilter()) && (!this.handbookOnly() || m.inHandbook) && matchesMonster(m, f));
   });
+
+  protected setType(t: 'all' | 'regular' | 'event'): void {
+    this.event.set('');
+    this.type.set(t);
+    this.page.set(0);
+  }
 
   protected setEvent(e: string): void {
     this.event.set(e);
@@ -164,10 +228,9 @@ export class MonsterListPage {
     this.page.set(0);
   }
 
-  protected toggle(id: number, isOpen: boolean): void {
-    const next = new Set(this.open());
-    if (isOpen) next.add(id); else next.delete(id);
-    this.open.set(next);
+  protected show(m: MonsterEntry, dialog: HTMLDialogElement): void {
+    this.selected.set(m);
+    dialog.showModal();
   }
 
   protected rank(m: MonsterEntry): string {
@@ -175,8 +238,20 @@ export class MonsterListPage {
   }
 
   protected traits(cat: Catalog, m: MonsterEntry): string {
+    const [race, element, size] = this.names(cat, m);
+    return `${race} / ${element} / ${size}`;
+  }
+
+  /** Label and value pairs in the calculator's monster facts order (monster-target.ts), plus the event. */
+  protected facts(cat: Catalog, m: MonsterEntry): [string, string][] {
+    const [race, element, size] = this.names(cat, m);
+    const list: [string, string][] = [['Level', String(m.level)], ['Rank', this.rank(m)], ['Race', race], ['Element', element], ['Size', size]];
+    return m.event ? [...list, ['Event', m.event]] : list;
+  }
+
+  private names(cat: Catalog, m: MonsterEntry): [string, string, string] {
     const name = (list: { id: number; name: string }[], id: number) => list.find((x) => x.id === id)?.name ?? `#${id}`;
-    return `${name(cat.enums.races, m.race)} / ${name(cat.enums.elements, m.element).replace(' Lv.1', '')} / ${name(cat.enums.sizes, m.size)}`;
+    return [name(cat.enums.races, m.race), name(cat.enums.elements, m.element).replace(' Lv.1', ''), name(cat.enums.sizes, m.size)];
   }
 
   protected unit(cat: Catalog, m: MonsterEntry) {
