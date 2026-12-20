@@ -117,6 +117,8 @@ export interface SkillEntry {
   petIds?: number[];
   /** Cards that let any job use this skill (CardAttr type 4, or the GetSkillBuff script), with the granted level. */
   grantedBy?: { itemId: number; name: string; level: number }[];
+  /** Forms a player turns into that give this skill (BuffEffect TransfigureNew / TransfigureAddSkill), by buff. */
+  transfigureBy?: { buffId: number; form: string; event: string }[];
   levels: SkillLevel[];
 }
 
@@ -134,6 +136,10 @@ export interface MonsterEntry {
   dynamicAttr: number;
   stats: Record<string, number>;
   skills: { id: number; level: number }[];
+  /** 'player': a form a player turns into; 'unit': an AI unit of an event (AFV Riot, Vigrid Avenge). */
+  transfigure?: 'player' | 'unit';
+  /** Repeatable mode the unit or form belongs to, e.g. "Guild League: AFV Riot", "Guild Siege". Absent = regular. */
+  event?: string;
 }
 
 export interface JobEntry {

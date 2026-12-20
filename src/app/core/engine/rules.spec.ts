@@ -4,7 +4,7 @@ import type { Catalog } from '../services/catalog.service';
 import { fillDescription } from '../../shared/components/skill-description';
 import { equipmentContributions } from './combatant-factory';
 import { EnchantOption, countedEnchants, enchantOptionsFor, enchantSlotOptions } from './item-options';
-import { EMPTY_MONSTER_FILTER, FilterableMonster, MonsterFilterState, matchesMonster } from './monster-filter';
+import { EMPTY_MONSTER_FILTER, FilterableMonster, MonsterFilterState, ALL_MONSTERS, ANY_EVENT, eventNames, formGroup, matchesEvent, matchesMonster } from './monster-filter';
 import { MAX_BASE_LEVEL, maxAffordable, pointsAt, spent } from './stat-points';
 
 // costs: 1 point per stat value up to 10, then 2 per value; 30 points at level 99
@@ -125,6 +125,18 @@ describe('monster filter', () => {
     expect(pick({ query: '2' })).toEqual([2]);
     expect(pick({ size: 1, race: 2, element: 7, minLevel: 80 })).toEqual([3]);
     expect(pick({ maxLevel: 10 })).toEqual([1]);
+  });
+
+  it('splits regular monsters from event monsters, by event', () => {
+    const list = [{ id: 1 }, { id: 2, event: 'Ranked 5v5' }, { id: 3, event: 'Guild Siege' }];
+    const of = (e: string) => list.filter((x) => matchesEvent(x, e)).map((x) => x.id);
+    expect(of('')).toEqual([1]);
+    expect(of(ANY_EVENT)).toEqual([2, 3]);
+    expect(of(ALL_MONSTERS)).toEqual([1, 2, 3]);
+    expect(of('Guild Siege')).toEqual([3]);
+    expect(eventNames(list)).toEqual(['Guild Siege', 'Ranked 5v5']);
+    expect(formGroup('AFV (Seat 3)')).toBe('AFV');
+    expect(formGroup('Garm')).toBe('Garm');
   });
 });
 
