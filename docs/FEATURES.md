@@ -12,11 +12,11 @@ and the counts are the sizes of those files.
 | Page | Route | Purpose |
 |---|---|---|
 | Calculator | `#/` | Build a character, pick a target and an attack, read the damage. `#/?monster=<id>` opens it with that monster as the target |
-| Monsters | `#/monsters` | All 1,008 monsters: level, rank, race, element, size, HP; open one for its final stats and skills, or send it to the calculator |
+| Monsters | `#/monsters` | 1,008 field and handbook monsters and 49 event monsters (Guild League, Guild Siege, Ranked 5v5): level, rank, race, element, size, HP; open one for its final stats and skills, or send it to the calculator |
 | Equipment | `#/equipment` | Every wearable item with the rules the equipment editor uses |
 | Cards | `#/cards` | The 294 Card Handbook cards with effects and album bonus |
-| Player skills | `#/skills/player` | Browse job skills, card skills, equipment skills and buffs triggered by gear (Skill type filter) |
-| Monster skills | `#/skills/monster` | Browse the 1,398 skills monsters use |
+| Player skills | `#/skills/player` | Browse job skills, card skills and card buff effects, Inscription gem effects and event skills used while transformed (Skill type filter) |
+| Monster skills | `#/skills/monster` | Browse the 1,398 skills monsters use, or the skills of event monsters (Skill type, Event and Monster filters) |
 | Stalker Copy | `#/stalker-copy` | Which monster teaches which skill to a Stalker |
 
 The pages sit behind one Menu button in the header (every screen size). It opens a plain list of the pages in the
@@ -210,7 +210,7 @@ system, an old Face item, a level on a base card) still loads; those parts are i
 
 ### Target
 
-- Monster: 995 field and handbook monsters (`monsters.json`). Filters: name or id, rank (Normal, Elite, Mini-boss,
+- Monster: every row of the Monsters page (`monsters.json`), event monsters included. Filters: name or id, rank (Normal, Elite, Mini-boss,
   MVP and others), race, element, size and level range (`core/engine/monster-filter.ts`). Rank names and which ranks
   count as boss are inferred from monster names. Buffs, debuffs and manual attributes can be set on the monster.
 - Scaled monsters: dungeon and event monsters whose stats the game scales (`dynamic-monsters.json`, 525 dungeon
@@ -267,8 +267,26 @@ needs that item at the required refine.
 
 ## Monsters
 
-- Filters: name or id, rank (Normal, Mini-boss, MVP, ...), race, element, size, level range, and "only monsters in
-  the in-game handbook".
+- Filters: name or id, rank (Normal, Mini-boss, MVP, ...), race, element, size, level range, "only monsters in
+  the in-game handbook", and Event:
+  - All monsters (default, so a name search also finds event monsters such as Fenrir or AFV), Regular monsters
+    (the field and handbook monsters), or event monsters: all events, or one event.
+  - Event monsters: Event monsters carry `event` in `monsters.json`; the game has no column linking a mode
+    to its units or forms, so the lists are set by hand in the extractor (`z_core.js` `EVENT_UNITS`, `EVENT_BUFFS`).
+    `transfigure` says what a row is: `'unit'` an AI unit of the mode, `'player'` a form a player turns into (stats
+    are the form's table stats; whether they replace the player's own is not known, and the page says so).
+
+    | Event | AI units | Forms a player turns into |
+    |---|---|---|
+    | Guild League: AFV Riot | AFV, Crystal, skill summoners, Owl Duke, Ruins Overlord and Vanguard (12) | AFV (Seat 1) to AFV (Seat 5) |
+    | Guild League: Vigrid Avenge | Fallen Valkyrie, Undead Spirit, Fenrir, Nidhogg (bosses; stats scale with the server level, the page says so) | Valkyrie (Gjallarhorn), Wind / Earth / Water / Fire Deity (Element Lord temples), Stormy Knight, Shadow Stalker (rune) |
+    | Guild Siege | Emperium (only takes normal-attack damage, at most 1,000 per hit: `GVGOnlyCommonHitDam`; the page says so) | Protector (Lv 30-100), Siege Cannon (with Slow Ammo) and Siege Cannon (Defend the Cannon), Knight / Priest / Wizard / Archer Guardian's Body |
+    | Ranked 5v5 | none | Bloody Knight, Dark Illusion, Stormy Knight, Garm (random) |
+
+    Identical copies (the other team's AFV seats, other lanes' AFVs and Crystal, cannons B and C, female forms) are
+    left out. Quest, story, job-change, NPC and limited-time event transfigures are left out, and so are the
+    Transformation Items (Chimera, Owl Baron, Dark Lord, Bloody Knight), which change looks only. The calculator does
+    not apply the mode rules (fixed AFV damage, Emperium hit cap, Vigrid level scaling).
 - Per monster: level, rank, race / element / size and HP. "Stats and skills" shows the final stats from the same
   code the calculator uses (`monsterCombatant`), computed only when opened, and the monster's skills with levels.
 - "Use as target in Calculator" opens the calculator with that monster as the target.
@@ -276,22 +294,31 @@ needs that item at the required refine.
 ## Player skills and Monster skills
 
 - Search by skill name or id (`skills.json`). Player skills filter by job; monster skills filter by the monsters that
-  use them (name or id, rank, race, element, size, level).
+  use them (name or id, rank, race, element, size, level). Monster skills has a "Skill type" filter like Player skills:
+  Regular monster skills (default), or Event monster skills, which adds an "Event" filter (any event or one) and a
+  "Monster" filter (one unit or form by name: AFV, Garm, ...). The Monsters column lists only the monsters of the
+  chosen type and event.
 - Player skills has a "Skill type" filter:
   - Job skills (default): the 413 skills the 40 jobs learn, with the Job filter.
   - Card skills: the 11 skills a worn card lets you use, for example Hiding Lv.1 (Smokie), Teleport Lv.1 (Creamy),
     Heal Lv.1 (Vitata) or Lv.2 (Aether Card: Vitata), Magnum Break Lv.3 (Marine Sphere). The "Granted by card"
     column names every card version and the level it gives (`grantedBy` in `skills.json`: CardAttr entry type 4, or
-    the `GetSkillBuff` script). They are not listed under any job.
-  - Equipment skills: skills a piece of equipment grants. No equipment in the data grants one, so the list says so.
-    Card or equipment is decided by where the granting item is (`cardById` or `equipById`).
-  - Buffs triggered by gear: every card, equipment and Inscription gem effect whose script adds a buff (procs such
-    as Stun or Burn on hit, the Demon Soul Crystal - Destiny dice roll), with the effect text and, per buff, its
+    the `GetSkillBuff` script). They are not listed under any job. Under them, "Card effects that add a buff" lists
+    every card effect that adds a buff, in the same table as the Inscription gems view below.
+  - Event skills (used while transformed): the 76 skills a player uses while transformed in an event, from the form's own skills and from
+    TransfigureAddSkill buffs (`transfigureBy` in `skills.json`). The "Transformed into" column names the forms,
+    for example the AFV seats (Seat 1-5) with Jammer, Super Jammer, Shockwave, Magnetic Trap, Particle Repairment
+    and Precision Guidance. With this skill type an "Event" filter picks one event and a "Transformed into" filter
+    one form by name, for example Garm or AFV. Forms are grouped by the name before " (...)", so "AFV (Seat 1)" to
+    "AFV (Seat 5)" are one choice, AFV, on both skill pages (`formGroup` in `core/engine/monster-filter.ts`).
+  - Inscription gems: every Inscription gem effect whose script adds a buff (card effects are under Card skills),
+    for example procs such as Stun or Burn on hit, the Demon Soul Crystal - Destiny dice roll, with the effect text and, per buff, its
     name, description, duration, stacks and attribute changes. Buffs that a buff adds in turn are indented under it
     (Dice - Decay Domain adds the Dice - Decay debuff on enemies). Search matches the item or a buff name.
     Rule: AddBuff (effect type 6) lines and `buff*=` arguments of Lua trigger lines (type 11), not `del*` or
     level arguments (`core/engine/gear-buffs.ts`); buff details come from `gear-buffs.json`, which loads only
-    when this view opens. Chances and cooldowns are in the effect text only. The view only lists the buffs; what the calculator counts is unchanged.
+    when this view or Card skills opens. There is no equipment view: no equipment grants a skill, and equipment
+    buff effects are not listed for now. Chances and cooldowns are in the effect text only. The view only lists the buffs; what the calculator counts is unchanged.
 - Element source per skill, also usable as a filter: follows the weapon, follows the arrow, own fixed element, forced
   neutral, or neutral spell (`core/engine/skill-element.ts`). Treating an element value of 0 as "follows the weapon"
   is inferred.

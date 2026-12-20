@@ -42,6 +42,24 @@ export function matchesMonster(m: FilterableMonster, f: MonsterFilterState): boo
     (f.maxLevel == null || m.level <= f.maxLevel);
 }
 
+/** Event filter value: '' = regular monsters (no event), ANY_EVENT = every event monster, ALL_MONSTERS = both,
+ * else one event name. */
+export const ANY_EVENT = '*';
+export const ALL_MONSTERS = 'all';
+
+export function matchesEvent(m: Pick<MonsterEntry, 'event'>, event: string): boolean {
+  if (event === ALL_MONSTERS) return true;
+  return event === '' ? !m.event : event === ANY_EVENT ? !!m.event : m.event === event;
+}
+
+/** Event names found in the data, sorted. */
+export function eventNames(list: readonly { event?: string }[]): string[] {
+  return [...new Set(list.flatMap((x) => (x.event ? [x.event] : [])))].sort();
+}
+
+/** Event monster group: copies of one form share the name before " (...)", e.g. "AFV (Seat 1)" -> "AFV". */
+export const formGroup = (name: string): string => name.replace(/ \(.*\)$/, '');
+
 export function isFilterActive(f: MonsterFilterState): boolean {
   return Object.entries(f).some(([k, v]) => (k === 'query' || k === 'rank' ? !!v : v != null));
 }
