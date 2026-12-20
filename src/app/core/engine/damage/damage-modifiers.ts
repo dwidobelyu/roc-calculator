@@ -12,7 +12,10 @@ export interface DamageModifiers {
   attackElement: number;
   // physical
   atk: number;
+  /** Weapon part + refine part (wuqi_atk + jinglian_atk x (1 + atk_per)). */
   weaponAtk: number;
+  /** Weapon part only (wuqi_atk), PvP-compressed like the game. */
+  wuqiAtk: number;
   size: number;
   sizeInc: number;
   race: number;
@@ -24,6 +27,8 @@ export interface DamageModifiers {
   // magic
   matk: number;
   weaponMatk: number;
+  /** Weapon part only (wuqi_matk), PvP-compressed like the game. */
+  wuqiMatk: number;
   mdef: number;
   mdefFlat: number;
   npcMagic: number;
@@ -37,6 +42,8 @@ export interface DamageModifiers {
   tempAddPhys?: number;
   tempAddNormal?: number;
   tempAddMagic?: number;
+  /** PhysicalSkillCalcCanCri adds only the XJWW term (DC:2114). */
+  tempAddCanCri?: number;
 }
 
 /** Element-damage snapshots that add to the element multiplier when it is already > 1 (DC:1190-1250). */
@@ -87,21 +94,23 @@ export function buildModifiers(c: Combatant, t: Combatant, attackElement: number
   const npc = Math.max(vsClass + pct(ca.get(Attr.DAM_INCREASE_FINAL)) - pct(ta.get(Attr.DAM_REDUC_FINAL)), 0.1);
   const npcMagic = Math.max(vsClass + pct(ca.get(Attr.MDAM_INCREASE_FINAL)) - pct(ta.get(Attr.MDAM_REDUC_FINAL)), 0.1);
 
-  // weapon ATK = weapon part + refine part (refine x weapon ATK% == ATTR_TOTAL_REFINE)
-  let weaponAtk = ca.get(Attr.WEAPON_ATK_FINAL) + ca.get(Attr.TOTAL_REFINE);
-  let weaponMatk = ca.get(Attr.WEAPON_MATK_FINAL) + ca.get(Attr.TOTAL_MREFINE);
+  // weapon part (wuqi) and refine part (refine x weapon ATK% == ATTR_TOTAL_REFINE) stay separate: PvP compresses
+  // only the weapon part, and TempAddDam reads the compressed weapon part (DC:1400-1439)
+  let wuqiAtk = ca.get(Attr.WEAPON_ATK_FINAL);
+  let wuqiMatk = ca.get(Attr.WEAPON_MATK_FINAL);
   let atk = ca.get(Attr.BASE_ATK_FINAL);
   let matk = ca.get(Attr.BASE_MATK_FINAL);
   if (pvp) {
-    // PvP weapon ATK compression (DC:1400-1437)
     const b = Math.max(c.level - 29, 1);
     const k = PVP_WEAPON_ATK_FACTOR[c.weaponType] ?? 1;
     const curve = 3 * b * b + 107 * b + 600;
-    weaponAtk = (weaponAtk + 2 * Math.min(weaponAtk, (curve / 28 + 100) * k)) / 3;
-    weaponMatk = (weaponMatk + Math.min(weaponMatk, (curve / 25 + 100) * k)) / 2;
+    wuqiAtk = (wuqiAtk + 2 * Math.min(wuqiAtk, (curve / 28 + 100) * k)) / 3;
+    wuqiMatk = (wuqiMatk + Math.min(wuqiMatk, (curve / 25 + 100) * k)) / 2;
     atk *= 2 / 3;
     matk *= 2 / 3;
   }
+  const weaponAtk = wuqiAtk + ca.get(Attr.TOTAL_REFINE);
+  const weaponMatk = wuqiMatk + ca.get(Attr.TOTAL_MREFINE);
 
   // damage float (DC:1375-1392); native roll assumed uniform on [0.97, 1.03]
   const up = pct(ca.get(Attr.FLOAT_UP)), down = pct(ca.get(Attr.FLOAT_DOWN));
@@ -109,8 +118,9 @@ export function buildModifiers(c: Combatant, t: Combatant, attackElement: number
   const floatMin = Math.min(0.97 + down, floatMax);
 
   // TempAddDam: rate x (2 x status ATK + weapon ATK) or x (MATK + weapon MATK); MSAHQ has no /10000 in the Lua
-  const physBase = 2 * atk + ca.get(Attr.WEAPON_ATK_FINAL), magBase = matk + ca.get(Attr.WEAPON_MATK_FINAL);
-  const phys = (pct(ft('EQUIP_MDTS_EXDAMRATE_SNAPSHOT')) + pct(ft('XJWW_EXDAMRATE_SNAPSHOT'))) * physBase +
+  const physBase = 2 * atk + wuqiAtk, magBase = matk + wuqiMatk;
+  const tempAddCanCri = pct(ft('XJWW_EXDAMRATE_SNAPSHOT')) * physBase;
+  const phys = pct(ft('EQUIP_MDTS_EXDAMRATE_SNAPSHOT')) * physBase + tempAddCanCri +
     ft('EQUIP_MSAHQ_EXDAMRATE_SNAPSHOT') * magBase;
   const tempAddPhys = phys + Math.max(0, pct(ft('EQUIP_ZHNS_EXDAMRATE')) - 4.5) * magBase;
   const tempAddNormal = phys + pct(ft('EQUIP_WZHY_EXDAMRATE_SNAPSHOT')) * magBase + pct(ft('EQUIP_SCSZX_EXDAMRATE_SNAPSHOT')) * physBase;
@@ -118,9 +128,9 @@ export function buildModifiers(c: Combatant, t: Combatant, attackElement: number
     (pct(ft('EQUIP_SCSZX_EXDAMRATE_SNAPSHOT')) + pct(ft('XJWW_EXDAMRATE_SNAPSHOT'))) * physBase + ft('EQUIP_MSAHQ_EXDAMRATE_SNAPSHOT') * magBase;
 
   return {
-    tempAddPhys, tempAddNormal, tempAddMagic,
-    pvp, attackElement, atk, weaponAtk, size, sizeInc, race, element, elementBonus, def,
-    defFlat: ta.get(Attr.BASE_DEF_FINAL), npc, matk, weaponMatk, mdef, mdefFlat: ta.get(Attr.BASE_MDEF_FINAL),
+    tempAddPhys, tempAddNormal, tempAddMagic, tempAddCanCri,
+    pvp, attackElement, atk, weaponAtk, wuqiAtk, size, sizeInc, race, element, elementBonus, def,
+    defFlat: ta.get(Attr.BASE_DEF_FINAL), npc, matk, weaponMatk, wuqiMatk, mdef, mdefFlat: ta.get(Attr.BASE_MDEF_FINAL),
     npcMagic, additionalAtk: ca.get(Attr.ADDITIONAL_ATK), additionalMatk: ca.get(Attr.ADDITIONAL_MATK),
     floatMin, floatMax,
     critMultiplier: 1.5 * (1 + pct(ca.get(Attr.CRI_DAM_PER)) - pct(ta.get(Attr.CRI_DEF_PER))),

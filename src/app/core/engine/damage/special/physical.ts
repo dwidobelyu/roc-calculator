@@ -1,6 +1,8 @@
 import { Attr, pct } from '../../../models/attr';
 import { FormulaContext, StateInput, physicalTotal } from '../formula';
-import { SP_PCT, SpecialFormula, ca, commonCrit, currentSp, effectId, npcTerms, per, st, ta, wmod } from './common';
+import {
+  SP_PCT, SpecialFormula, buffToggle, ca, commonCrit, currentSp, effectId, npcTerms, per, st, ta, wmod,
+} from './common';
 
 /** Pierce lands one hit per size step: Medium 2, Large 3, Small 1 (DC:9018). */
 const pierceHits = (ctx: FormulaContext) => (ctx.target.size === 0 ? 2 : ctx.target.size === 1 ? 3 : 1);
@@ -17,15 +19,76 @@ const SPHERES: StateInput = {
 const generic = (script: string, label: string, flee: 'skill' | 'none' = 'skill') =>
   physical(script, label, (m, s, F) => physicalTotal(m, s, F), flee);
 
-/** Shield skills (DC:11503, 11557, 11289): the weapon part adds shield ATK; HMT variants scale by VIT. */
+/**
+ * Shield skills (DC:11503, 11557, 11289): the weapon part adds shield ATK; HMT variants scale by VIT and, since
+ * 1.2.3.153, add fight-temp SHIELD_SKILLPER_ADD to the ratio before the VIT factor (DC(153):11570, 11839).
+ */
 const shield = (script: string, label: string, vitScaled: boolean) =>
   physical(script, label, (m, s, F, ctx) => {
     // skipped: shield_atk = shield refine x5 + shield weight; the Combatant carries no per-slot equipment
     const shieldAtk = 0;
     const vit = ca(ctx, Attr.VIT_FINAL);
     const vitAdd = vitScaled ? 1 + (1.5 * vit) / (vit + 200) : 1;
-    return physicalTotal({ ...m, weaponAtk: m.weaponAtk + shieldAtk }, per(s, s.skillPer * vitAdd), F);
+    const add = vitScaled ? pct(ctx.attacker.fightTemp?.['SHIELD_SKILLPER_ADD'] ?? 0) : 0;
+    return physicalTotal({ ...m, weaponAtk: m.weaponAtk + shieldAtk }, per(s, (s.skillPer + add) * vitAdd), F);
   });
+
+const BLITZ_BEAT = 710125, STEEL_CROW = 710107, BURST_CLAW = 710207;
+const BLITZ_LV: StateInput = {
+  key: 'blitzBeatLv', label: 'Blitz Beat level', kind: 'number', min: 1, max: 10, default: 1,
+  note: 'Learned level of skill 710125; scales the lightning part (0.5 at Lv.1 to 1 at Lv.10)',
+};
+const FALCON_CRIT = buffToggle('falconCrit', 'Falcon crit buff active', 'Buff 4048: without it the falcon never crits');
+const FALCON_MARKS: StateInput = {
+  key: 'falconMarks', label: 'Falcon marks on the target', kind: 'number', min: 0, default: 0,
+  note: 'Most stacks of target buffs 4101040 / 4101050 / 4101051; count only with EQUIP_WLEDJY_GZH_ATKPER gear',
+};
+
+/**
+ * 1.2.3.153 falcon scripts ShanDianChongJi_Archer (DC(153):18598) and _Archer_Sonic (DC(153):18738). The table skill
+ * ratio is not used: damage = lightning part (DEX, LUK, refine) + Steel Crow part (ATK% x ATK) + falcon-mark part.
+ * Steel Crow ATKper = 700 x level and Burst Claw CriDam = 500 + 200 x level (passive-skills data).
+ */
+const falcon = (script: string, label: string, sonic: boolean) => {
+  const learned = (ctx: FormulaContext, id: number) => ctx.attacker.skillLevels?.[id] ?? 0;
+  const mark = (ctx: FormulaContext) => ctx.attacker.fightTemp?.['EQUIP_WLEDJY_JL15MARK'] ?? 0;
+  return new SpecialFormula({
+    script, label, kind: 'physical', flee: 'none', canCrit: true,
+    state: sonic ? [BLITZ_LV, FALCON_CRIT, FALCON_MARKS] : [FALCON_CRIT, FALCON_MARKS],
+    raw: (m, s, F, ctx) => {
+      const n = npcTerms(m, ctx);
+      const element = m.element - 1 > 0 ? 1.3 : m.element;
+      const M = Math.max(1 + n.atkUp + pct(ca(ctx, Attr.CRI_DAM_PER)) / 5 - n.atkDown, 0.1) * element *
+        Math.max(1 + m.race, 0.1) * Math.max(1 + m.sizeInc, 0.1) * Math.max(m.elementBonus, 0.1);
+      const W = 2 * m.atk + m.weaponAtk;
+      let steel = 0.07 * learned(ctx, STEEL_CROW) * W * M;
+      const rate = pct(ctx.attacker.fightTemp?.['EQUIP_WLEDJY_GZH_ATKPER'] ?? 0);
+      const extra = rate > 0 ? st(ctx, FALCON_MARKS) * rate * W : 0;
+      const blitzLv = ctx.skill.id === BLITZ_BEAT ? ctx.level.level : st(ctx, BLITZ_LV);
+      const coeff = Math.min(Math.max(0.5 + (blitzLv - 1) / 18, 0.5), 1);
+      let lightning = (11 * ca(ctx, Attr.DEX_FINAL) + 4 * ca(ctx, Attr.LUK_FINAL) + 3.3 * ca(ctx, Attr.REFINE)) * coeff * M;
+      if (sonic) {
+        const f = 1 + 0.2 * ctx.level.level;
+        lightning *= f;
+        steel *= f * 0.5;
+      }
+      const defLightning = ctx.pvp ? m.def : 1;
+      return (lightning * defLightning + (steel + extra) * m.def) * F + s.skillNum * F + m.additionalAtk;
+    },
+    // skipped: crit chance x2 vs a sleeping target
+    critChance: (ctx) => {
+      if (!st(ctx, FALCON_CRIT)) return 0;
+      const cri = (ca(ctx, Attr.CRI_FINAL) / 4) * (mark(ctx) ? 4 : 1);
+      return (cri - ta(ctx, Attr.CRI_RES_FINAL)) / 100;
+    },
+    critMultiplier: (_m, ctx) => {
+      const claw = learned(ctx, BURST_CLAW);
+      const clawDam = claw ? 500 + 200 * claw + (ctx.pvp ? 0 : 1500) : 0;
+      const markDam = mark(ctx) !== 1 ? mark(ctx) : 0;
+      return 1.5 * (1 + pct(ca(ctx, Attr.CRI_DAM_PER) + markDam + clawDam) - pct(ta(ctx, Attr.CRI_DEF_PER)));
+    },
+  });
+};
 
 /** HolyCross (DC:11145) / HolyCrossHMT (DC:11177): ratio x2 with weapon type 5; no soft DEF, DEF% only in HMT. */
 const holyCross = (script: string, withDef: boolean) =>
@@ -152,6 +215,8 @@ export const PHYSICAL_FORMULAS: readonly SpecialFormula[] = [
     }
     return (base * s.skillPer * (1 + 0.2 * lvB) + tempAdd) * def * F + s.skillPer * lvB * 10 * F + m.additionalAtk;
   }, 'none'),
+  falcon('ShanDianChongJi_Archer', 'Blitz Beat (falcon)', false),
+  falcon('ShanDianChongJi_Archer_Sonic', 'Sonic Blast (falcon)', true),
   /** DC:10134 Sniping Shot: normal-attack flee and crit rolls, physical PvP chain. */
   new SpecialFormula({
     script: 'SniperStrike', label: 'Sniping Shot', kind: 'physical', flee: 'normal', canCrit: true,

@@ -63,7 +63,8 @@ export const magicMod = (m: DamageModifiers): number =>
 
 /** Stalker (5202) and Shadow Chaser (5203) cast copied spells with ATK in place of MATK (e.g. DC:13048). */
 export const stalkerSwap = (m: DamageModifiers, ctx: FormulaContext): DamageModifiers =>
-  ctx.attacker.job === 5202 || ctx.attacker.job === 5203 ? { ...m, matk: m.atk, weaponMatk: m.weaponAtk } : m;
+  ctx.attacker.job === 5202 || ctx.attacker.job === 5203
+    ? { ...m, matk: m.atk, weaponMatk: m.weaponAtk, wuqiMatk: m.wuqiAtk } : m;
 
 /** Splits npc_dam_final and the four caster/target up/down terms that buildModifiers folds into m.npc. */
 export function npcTerms(m: DamageModifiers, ctx: FormulaContext) {

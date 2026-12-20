@@ -2,15 +2,15 @@ import { Attr } from '../../../models/attr';
 import { Combatant } from '../../../models/combat.models';
 import { SkillEntry } from '../../../models/master-data.models';
 import { AttrSheet } from '../../attr-sheet';
-import { DamageModifiers } from '../damage-modifiers';
+import { DamageModifiers, buildModifiers } from '../damage-modifiers';
 import { resolveFormula } from '../damage-formulas';
 import { FormulaContext, SkillInput } from '../formula';
 import { SPECIAL_FORMULAS } from './index';
 
 // Hand-built inputs. Generic physical with these values: (2*100 + 200) * 2 * 0.5 * 1 - 20 = 380, + 10 + 5 = 395.
 const M: DamageModifiers = {
-  pvp: false, attackElement: 0, atk: 100, weaponAtk: 200, size: 1, sizeInc: 0, race: 0, element: 1, elementBonus: 1,
-  def: 0.5, defFlat: 20, npc: 1, matk: 300, weaponMatk: 100, mdef: 0.5, mdefFlat: 10, npcMagic: 1,
+  pvp: false, attackElement: 0, atk: 100, weaponAtk: 200, wuqiAtk: 200, size: 1, sizeInc: 0, race: 0, element: 1,
+  elementBonus: 1, def: 0.5, defFlat: 20, npc: 1, matk: 300, weaponMatk: 100, wuqiMatk: 100, mdef: 0.5, mdefFlat: 10, npcMagic: 1,
   additionalAtk: 5, additionalMatk: 7, floatMin: 0.97, floatMax: 1.03, critMultiplier: 1.5,
 };
 const S: SkillInput = { skillPer: 2, skillNum: 10 };
@@ -38,7 +38,7 @@ describe('special damage scripts', () => {
   it('registers every script once and resolves it without approximation', () => {
     const names = SPECIAL_FORMULAS.map((x) => x.script);
     expect(new Set(names).size).toBe(names.length);
-    expect(names.length).toBe(69); // 51 player-skill scripts + 2 pet attack scripts + 16 monster scripts
+    expect(names.length).toBe(72); // 54 player-skill scripts + 2 pet attack scripts + 16 monster scripts
     for (const n of names) expect(resolveFormula(n, 1).approximated).toBe(false);
   });
 
@@ -129,7 +129,7 @@ describe('special damage scripts', () => {
 
   it('ErDaoLianJi: half weapon ATK', () => {
     // weapon 200 - 160 / 2 = 120; (200 + 120) x 2 x 0.5 - 20 = 300; + 15
-    expect(f('ErDaoLianJi').raw(M, S, 1, ctx({ a: unit({ [Attr.WEAPON_ATK_FINAL]: 160 }) }))).toBeCloseTo(315);
+    expect(f('ErDaoLianJi').raw({ ...M, wuqiAtk: 160 }, S, 1, ctx())).toBeCloseTo(315);
   });
 
   it('QiangSuanHuoYanPingHMT: target VIT / vitpara and STR / 100 ratio', () => {
@@ -229,6 +229,85 @@ describe('special damage scripts', () => {
       // target at 25%: per 2 x 1.75 = 3.5; 400 x 3.5 x 0.5 - 10 = 690; + 17
       const weaken = ctx({ t: unit({ [Attr.MAX_SP_FINAL]: 1000 }), state: { targetSpPct: 25 } });
       expect(f('JingShenHaoRuo').raw(M, S, 1, weaken)).toBeCloseTo(707);
+    });
+  });
+});
+
+describe('game client 1.2.3.153 changes', () => {
+  const generic = (script: string, type: number) => resolveFormula(script, type).formula!;
+
+  it('PhysicalSkillCalcCanCri adds only the XJWW TempAddDam term; PhysicalSkillCalc keeps the full set', () => {
+    const m = { ...M, tempAddPhys: 1000, tempAddCanCri: 40 };
+    // (400 x 2 + 40) x 0.5 - 20 = 400; + 15
+    expect(generic('PhysicalSkillCalcCanCri', 1).raw(m, S, 1, ctx())).toBeCloseTo(415);
+    // (400 x 2 + 1000) x 0.5 - 20 = 880; + 15
+    expect(generic('PhysicalSkillCalc', 1).raw(m, S, 1, ctx())).toBeCloseTo(895);
+  });
+
+  it('MagicSkillCalc: Napalm Vulcan (410210) ratio + min(VIT, 200) / 100, other skills unchanged', () => {
+    const a = unit({ [Attr.VIT_FINAL]: 250 });
+    // per 2 + 2 = 4; 400 x 4 x 0.5 - 10 = 790; + 17
+    expect(generic('MagicSkillCalc', 2).raw(M, S, 1, ctx({ a, id: 410210 }))).toBeCloseTo(807);
+    expect(generic('MagicSkillCalc', 2).raw(M, S, 1, ctx({ a, id: 400006 }))).toBeCloseTo(407);
+  });
+
+  it('ShieldCommonHMT: SHIELD_SKILLPER_ADD joins the ratio before the VIT factor; ShieldCommon ignores it', () => {
+    const a = unit({ [Attr.VIT_FINAL]: 200 }, { fightTemp: { SHIELD_SKILLPER_ADD: 10000 } });
+    // (2 + 1) x 1.75 = 5.25; 400 x 5.25 x 0.5 - 20 = 1030; + 15
+    expect(f('ShieldCommonHMT').raw(M, S, 1, ctx({ a }))).toBeCloseTo(1045);
+    expect(f('ShieldBoomerangHMT').raw(M, S, 1, ctx({ a }))).toBeCloseTo(1045);
+    // no VIT factor and no add: 400 x 2 x 0.5 - 20 = 380; + 15
+    expect(f('ShieldCommon').raw(M, S, 1, ctx({ a }))).toBeCloseTo(395);
+  });
+
+  it('SoulDestroyerMixedMagic: half ATK into MATK, ratio + min(INT/100 + STR/200, 2.5), MDEF path', () => {
+    // MATK 300 + 50 = 350, weapon 100 + 100 = 200; per 2 + 1.5 = 3.5; 550 x 3.5 x 0.5 - 10 = 952.5; + 17
+    const a = unit({ [Attr.INT_FINAL]: 100, [Attr.STR_FINAL]: 100 });
+    expect(f('SoulDestroyerMixedMagic').raw(M, S, 1, ctx({ a }))).toBeCloseTo(969.5);
+    // INT 300: 3 capped at 2.5; per 4.5; 550 x 4.5 x 0.5 - 10 = 1227.5; + 17
+    expect(f('SoulDestroyerMixedMagic').raw(M, S, 1, ctx({ a: unit({ [Attr.INT_FINAL]: 300 }) }))).toBeCloseTo(1244.5);
+    // EQUIP_YCDJ_INTLIMIT 5000 raises the cap to 3.0: per 5; 550 x 5 x 0.5 - 10 = 1365; + 17
+    const capped = unit({ [Attr.INT_FINAL]: 300 }, { fightTemp: { EQUIP_YCDJ_INTLIMIT: 5000 } });
+    expect(f('SoulDestroyerMixedMagic').raw(M, S, 1, ctx({ a: capped }))).toBeCloseTo(1382);
+  });
+
+  it('PvP compresses only the weapon part; refine ATK/MATK stay whole (DC:1431-1436)', () => {
+    const p = unit({ [Attr.WEAPON_ATK_FINAL]: 300, [Attr.TOTAL_REFINE]: 100, [Attr.WEAPON_MATK_FINAL]: 300, [Attr.TOTAL_MREFINE]: 80 },
+      { kind: 'player', level: 30 });
+    const m = buildModifiers(p, unit({}, { kind: 'player' }), 0);
+    expect(m.wuqiAtk).toBeLessThan(300);
+    expect(m.weaponAtk - m.wuqiAtk).toBeCloseTo(100);
+    expect(m.wuqiMatk).toBeLessThan(300);
+    expect(m.weaponMatk - m.wuqiMatk).toBeCloseTo(80);
+    // PvE: nothing compressed
+    const pve = buildModifiers(p, unit(), 0);
+    expect([pve.wuqiAtk, pve.weaponAtk]).toEqual([300, 400]);
+  });
+
+  describe('falcon scripts (ShanDianChongJi_Archer / _Sonic)', () => {
+    // DEX 100, LUK 50, refine 10, Steel Crow Lv.5 (ATKper 0.35); M = 1, W = 2 x 100 + 200 = 400
+    const hunter = unit(
+      { [Attr.DEX_FINAL]: 100, [Attr.LUK_FINAL]: 50, [Attr.REFINE]: 10, [Attr.CRI_FINAL]: 400 },
+      { skillLevels: { 710107: 5, 710207: 5 } },
+    );
+
+    it('Blitz Beat: lightning (no DEF in PvE) + Steel Crow part x DEF; the table ratio is not used', () => {
+      // lightning (1100 + 200 + 33) x 0.5 = 666.5; steel 0.35 x 400 = 140 x 0.5 = 70; + 10 + 5
+      expect(f('ShanDianChongJi_Archer').raw(M, S, 1, ctx({ a: hunter, id: 710125 }))).toBeCloseTo(751.5);
+      expect(f('ShanDianChongJi_Archer').raw(M, { ...S, skillPer: 9 }, 1, ctx({ a: hunter, id: 710125 }))).toBeCloseTo(751.5);
+    });
+
+    it('Sonic Blast: lightning x (1 + 0.2 Lv), Steel Crow part x half of that', () => {
+      // 666.5 x 1.2 = 799.8; 140 x 0.6 = 84 x 0.5 = 42; + 15
+      expect(f('ShanDianChongJi_Archer_Sonic').raw(M, S, 1, ctx({ a: hunter, id: 710212 }))).toBeCloseTo(856.8);
+    });
+
+    it('crits only with buff 4048: CRIT / 4 vs CRIT RES; Burst Claw adds crit damage (+15% in PvE)', () => {
+      const c = ctx({ a: hunter, id: 710125 });
+      expect(f('ShanDianChongJi_Archer').critChance!(c)).toBe(0);
+      expect(f('ShanDianChongJi_Archer').critChance!(ctx({ a: hunter, id: 710125, state: { falconCrit: 1 } }))).toBeCloseTo(1);
+      // Burst Claw Lv.5: 500 + 1000 + 1500 = 3000 -> 1.5 x 1.3
+      expect(f('ShanDianChongJi_Archer').critMultiplier!(M, c)).toBeCloseTo(1.95);
     });
   });
 });

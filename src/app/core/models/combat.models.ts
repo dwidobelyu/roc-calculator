@@ -20,6 +20,8 @@ export interface Combatant {
   ammo?: { element: number; skillIds: ReadonlySet<number> };
   /** Fight-temp attributes by key (EQUIP_*_SNAPSHOT etc.) from gear, cards and buffs; read by damage formulas. */
   fightTemp?: Readonly<Record<string, number>>;
+  /** Learned skill levels by skill id (caster:GetSkillInfo(id):Level() in the Lua); players only. */
+  skillLevels?: Readonly<Record<string, number>>;
 }
 
 export interface DamageRequest {
