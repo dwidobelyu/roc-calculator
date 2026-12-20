@@ -1,7 +1,7 @@
 import { Attr, pct } from '../../../models/attr';
 import { StateInput, magicTotal } from '../formula';
 import {
-  SP_PCT, SpecialFormula, TARGET_SP_PCT, buffToggle, currentSp, effectId, magicMod, npcTerms, per, skillCrit, st,
+  SP_PCT, SpecialFormula, TARGET_SP_PCT, buffToggle, ca, currentSp, effectId, magicMod, npcTerms, per, skillCrit, st,
   stalkerSwap,
 } from './common';
 
@@ -28,6 +28,7 @@ const JUDEX_SPLIT = buffToggle('judexSplit', 'Judex split buff active', 'Buff 41
 const JUDEX_ELEMENT = buffToggle('judexElement', 'Element advantage buff active', 'Buff 4110080: doubles an element advantage');
 const CHILI_CRIT = buffToggle('chiliCrit', 'Rage of Land active (crit)', 'Buff 8510');
 const SUMMON_OWNER = buffToggle('ownerBuff', 'Owner summon buff active', 'Owner buff 4203168 (skills 420310-420320)');
+const SOUL_BREAKER_SIZE = buffToggle('sizeIgnore', 'Buff 1175 active', 'Buff 1175: weapon-vs-size counts as 100%');
 
 /** Varetyr Spear and other summon spells whose first part is 0 without the owner's buff 4203168. */
 const SHENGQIANG_SWAP = [400002, 410104, 420105, 520236, 520242, 520262, 410116];
@@ -112,6 +113,30 @@ export const MAGIC_FORMULAS: readonly SpecialFormula[] = [
   new SpecialFormula({
     script: 'ShuShiMagicCri', label: 'Chilli Spear', kind: 'magic', flee: 'none', canCrit: true, state: [CHILI_CRIT],
     raw: (m, s, F) => magicTotal(m, s, F), critChance: (ctx) => (st(ctx, CHILI_CRIT) ? skillCrit(ctx, 0, 1) : 0),
+  }),
+  /**
+   * 1.2.3.153 Soul Breaker as magic damage (DC(153):10309-10358): half of ATK, weapon ATK and refine ATK join the
+   * MATK terms, ratio + min(INT/100 + STR/200, 2.5 + YCDJ limits), then the MagicSkillCalc shape with MDEF.
+   * The script returns early when LuaGetMobMonsterOwner(caster, true) is nil; for a player caster it is taken to be
+   * the caster itself [inferred]. Skipped: suppress ratio (native, 1 everywhere in this engine).
+   */
+  new SpecialFormula({
+    script: 'SoulDestroyerMixedMagic', label: 'Soul Breaker', kind: 'magic', flee: 'none', state: [SOUL_BREAKER_SIZE],
+    raw: (m, s, F, ctx) => {
+      const ft = (k: string) => ctx.attacker.fightTemp?.[k] ?? 0;
+      const matk = m.matk + 0.5 * m.atk;
+      const wuqiMatk = m.wuqiMatk + 0.5 * m.wuqiAtk;
+      const refine = ca(ctx, Attr.MREFINE) + 0.5 * ca(ctx, Attr.REFINE);
+      const size = st(ctx, SOUL_BREAKER_SIZE) ? 1 : m.size;
+      const weaponMatk = (wuqiMatk + refine * (1 + pct(ca(ctx, Attr.WEAPON_MATK_PER_FINAL)))) * size;
+      const limit = 2.5 + pct(ft('EQUIP_YCDJ_INTLIMIT') + ft('EQUIP_YCDJ_REFINEINTLIMIT'));
+      const skillPer = s.skillPer + Math.min(ca(ctx, Attr.INT_FINAL) / 100 + ca(ctx, Attr.STR_FINAL) / 200, limit);
+      const physBase = 2 * m.atk + m.wuqiAtk, magBase = matk + wuqiMatk;
+      const tempAdd = pct(ft('EQUIP_WZHY_EXDAMRATE_SNAPSHOT')) * magBase + pct(ft('EQUIP_SCSZX_EXDAMRATE_SNAPSHOT')) * physBase +
+        ft('EQUIP_MSAHQ_EXDAMRATE_SNAPSHOT') * magBase + pct(ft('XJWW_EXDAMRATE_SNAPSHOT')) * physBase;
+      const core = (matk + weaponMatk) * magicMod(m) * skillPer + tempAdd;
+      return Math.max(core * m.mdef * m.npcMagic - m.mdefFlat, 0) * F + s.skillNum * F + m.additionalMatk;
+    },
   }),
   /**
    * DC:2463 Summon spells: the attacker stands in for the summon; part 0 of skills 420310-420320 needs owner buff

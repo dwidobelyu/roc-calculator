@@ -11,6 +11,10 @@ import { MonsterFilter } from '../../shared/components/monster-filter';
 import { SkillDescription } from '../../shared/components/skill-description';
 import { SkillEffects } from '../../shared/components/skill-effects';
 import { Pager } from '../../shared/components/pager';
+import { AttrList } from '../../shared/components/attr-list';
+import { plainText } from '../../shared/components/skill-description';
+import { GearBuff, GearBuffData, GearItem, GearKind, gearTriggeredBuffs } from '../../core/engine/gear-buffs';
+import { MasterDataService } from '../../core/services/master-data.service';
 
 export type SkillOwner = 'player' | 'monster';
 const PAGE = 50;
@@ -22,6 +26,7 @@ const SOURCE_FILTERS: { value: SourceFilter; label: string }[] = [
   { value: 'fixed', label: 'Own fixed element' },
   { value: 'forced-neutral', label: 'Forced neutral' },
 ];
+const GEAR_KIND: Record<GearKind, string> = { card: 'Card', equipment: 'Equipment', inscription: 'Inscription gem' };
 const DAMAGE_TYPES: Record<number, string> = { 0: 'Normal attack', 1: 'Physical', 2: 'Magic', 3: 'Special' };
 
 /**
@@ -30,7 +35,7 @@ const DAMAGE_TYPES: Record<number, string> = { 0: 'Normal attack', 1: 'Physical'
  */
 @Component({
   selector: 'app-skill-list-page',
-  imports: [LoadState, MonsterFilter, Pager, SkillDescription, SkillEffects],
+  imports: [AttrList, LoadState, MonsterFilter, Pager, SkillDescription, SkillEffects],
   template: `
     <h2>{{ owner() === 'player' ? 'Player skills' : 'Monster skills' }}</h2>
     <p class="muted">
@@ -46,10 +51,11 @@ const DAMAGE_TYPES: Record<number, string> = { 0: 'Normal attack', 1: 'Physical'
         @if (owner() === 'player') {
           <label class="field">
             <span class="field-label">Skill type</span>
-            <select [value]="origin()" (change)="reset(origin, $any($event.target).value)">
+            <select [value]="origin()" (change)="pickOrigin($any($event.target).value)">
               <option value="job">Job skills</option>
               <option value="card">Card skills</option>
               <option value="equipment">Equipment skills</option>
+              <option value="gear">Buffs triggered by gear</option>
             </select>
           </label>
         }
@@ -64,6 +70,7 @@ const DAMAGE_TYPES: Record<number, string> = { 0: 'Normal attack', 1: 'Physical'
             </select>
           </label>
         }
+        @if (!gearMode()) {
         <label class="field">
           <span class="field-label">Element source</span>
           <select [value]="sourceFilter()" (change)="reset(sourceFilter, $any($event.target).value)">
@@ -72,11 +79,61 @@ const DAMAGE_TYPES: Record<number, string> = { 0: 'Normal attack', 1: 'Physical'
             }
           </select>
         </label>
+        }
       </form>
       @if (owner() === 'monster') {
         <app-monster-filter [enums]="cat.enums" [filter]="monsterFilter()" (filterChange)="reset(monsterFilter, $event)"
           legend="Show skills used by these monsters" />
       }
+      @if (gearMode()) {
+        @if (gearRows(); as rows) {
+          <p #gearTop class="small muted" role="status">{{ rows.length }} {{ rows.length === 1 ? 'gear effect matches' : 'gear effects match' }}.</p>
+          <app-pager [total]="rows.length" [pageSize]="PAGE" [scrollTo]="gearTop" [(page)]="page" label="Pages of gear effects, top" />
+          @if (rows.length) {
+            <div class="table-wrap stack">
+              <table class="skills">
+                <thead>
+                  <tr><th scope="col">Item</th><th scope="col">Trigger</th><th scope="col">Buffs it gives</th></tr>
+                </thead>
+                <tbody>
+                  @for (r of rows.slice(page() * PAGE, (page() + 1) * PAGE); track $index) {
+                    <tr>
+                      <td><strong>{{ r.itemName }}</strong><br /><span class="muted small">{{ GEAR_KIND[r.kind] }} #{{ r.itemId }}</span></td>
+                      <td data-label="Trigger">
+                        @if (r.desc) {
+                          {{ plain(r.desc) }}
+                        } @else {
+                          <span class="muted">No description in the client data. Script line:</span> <code>{{ r.param }}</code>
+                        }
+                      </td>
+                      <td data-label="Buffs it gives">
+                        @for (row of r.buffs; track row.id) {
+                          <div class="effect" [style.margin-left.rem]="row.depth">
+                            <p><strong>{{ row.depth ? 'Adds: ' : '' }}{{ row.buff.name || 'Unnamed buff' }}</strong> <span class="small">#{{ row.id }}, {{ buffFacts(row.buff) }}</span></p>
+                            @if (row.buff.desc) {
+                              <p class="small">{{ plain(row.buff.desc) }}</p>
+                            }
+                            @if (row.buff.attrs.length) {
+                              <app-attr-list [attrs]="row.buff.attrs" [names]="cat.attrNames" />
+                            }
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <app-pager [total]="rows.length" [pageSize]="PAGE" [scrollTo]="gearTop" [(page)]="page" label="Pages of gear effects, bottom" />
+          } @else {
+            <p class="empty">No gear effect matches this name.</p>
+          }
+        } @else if (gearError()) {
+          <p class="small">Could not load the buff data. Reload the page to try again.</p>
+        } @else {
+          <p class="small muted">Loading buff data...</p>
+        }
+      } @else {
       <p #listTop class="small muted" role="status">{{ filtered().length }} skills match.</p>
       <app-pager [total]="filtered().length" [pageSize]="PAGE" [scrollTo]="listTop" [(page)]="page" label="Pages of skills, top" />
       @if (filtered().length) {
@@ -154,6 +211,7 @@ const DAMAGE_TYPES: Record<number, string> = { 0: 'Normal attack', 1: 'Physical'
       } @else {
         <p class="empty">No skill matches these filters.</p>
       }
+      }
     } @else {
       <app-load-state />
     }
@@ -165,7 +223,44 @@ export class SkillListPage {
   protected readonly catalogService = inject(CatalogService);
   protected readonly query = signal('');
   /** Player skills: learned by a job, or usable while a card or a piece of equipment that grants it is worn. */
-  protected readonly origin = signal<'job' | 'card' | 'equipment'>('job');
+  protected readonly origin = signal<'job' | 'card' | 'equipment' | 'gear'>('job');
+  /** Gear effects that add a buff (a proc, a dice roll, ...) and those buffs; gear-buffs.json loads on first use. */
+  protected readonly gearMode = computed(() => this.owner() === 'player' && this.origin() === 'gear');
+  private readonly data = inject(MasterDataService);
+  private readonly buffs = signal<GearBuffData | null>(null);
+  protected readonly gearError = signal(false);
+  protected readonly GEAR_KIND = GEAR_KIND;
+  protected readonly plain = plainText;
+  private readonly gearAll = computed(() => {
+    const cat = this.catalogService.current();
+    const buffs = this.buffs();
+    if (!cat || !buffs) return null;
+    const items: GearItem[] = [
+      ...cat.inscriptionGems.map((g) => ({ kind: 'inscription' as const, id: g.id, name: g.name, effects: g.effects })),
+      ...cat.cards.map((c) => ({ kind: 'card' as const, id: c.id, name: c.name, effects: c.effects ?? [] })),
+      ...cat.equipment.map((e) => ({ kind: 'equipment' as const, id: e.id, name: e.name, effects: [...(e.effects ?? []), ...(e.entryEffects ?? [])] })),
+    ];
+    return gearTriggeredBuffs(items, cat.equipBuffById, buffs);
+  });
+  protected readonly gearRows = computed(() => {
+    const all = this.gearAll();
+    const q = this.query().trim().toLowerCase();
+    return all && (q ? all.filter((r) => r.itemName.toLowerCase().includes(q) || String(r.itemId) === q ||
+      r.buffs.some((b) => b.buff.name.toLowerCase().includes(q))) : all);
+  });
+
+  protected pickOrigin(value: 'job' | 'card' | 'equipment' | 'gear'): void {
+    this.reset(this.origin, value);
+    if (value === 'gear' && !this.buffs()) {
+      this.gearError.set(false);
+      this.data.load<GearBuffData>('gear-buffs.json').then((b) => this.buffs.set(b), () => this.gearError.set(true));
+    }
+  }
+
+  protected buffFacts(b: GearBuff): string {
+    return [b.debuff ? 'debuff' : 'buff', b.duration ? `lasts ${b.duration} s` : '', (b.maxLayer ?? 1) > 1 ? `up to ${b.maxLayer} stacks` : '']
+      .filter(Boolean).join(', ');
+  }
   protected readonly ownerLabel = computed(() =>
     this.owner() === 'monster' ? 'Monsters' : this.origin() === 'job' ? 'Jobs' : this.origin() === 'card' ? 'Granted by card' : 'Granted by equipment');
   /** Skills whose effect panel is open; the 690 KB effect file loads only when one opens. */

@@ -10,8 +10,8 @@ import { MONSTER_FORMULAS } from './monster';
 
 // Physical part: (2*100 + 200) * 2 * 0.5 - 20 = 380, + 5 = 385. Magic part: 400 * 2 * 0.5 - 10 = 390, + 7 = 397.
 const M: DamageModifiers = {
-  pvp: false, attackElement: 0, atk: 100, weaponAtk: 200, size: 1, sizeInc: 0, race: 0, element: 1, elementBonus: 1,
-  def: 0.5, defFlat: 20, npc: 1, matk: 300, weaponMatk: 100, mdef: 0.5, mdefFlat: 10, npcMagic: 1,
+  pvp: false, attackElement: 0, atk: 100, weaponAtk: 200, wuqiAtk: 200, size: 1, sizeInc: 0, race: 0, element: 1,
+  elementBonus: 1, def: 0.5, defFlat: 20, npc: 1, matk: 300, weaponMatk: 100, wuqiMatk: 100, mdef: 0.5, mdefFlat: 10, npcMagic: 1,
   additionalAtk: 5, additionalMatk: 7, floatMin: 0.97, floatMax: 1.03, critMultiplier: 1.5,
 };
 const S: SkillInput = { skillPer: 2, skillNum: 10 };

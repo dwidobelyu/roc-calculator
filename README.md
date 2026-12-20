@@ -16,7 +16,7 @@ Every feature, the rule behind it and the data it reads are described in [docs/F
 - Stalker Copy: which monster teaches which skill to a Stalker.
 - Cards and Equipment: browse every card and wearable item, with their effects and the rules the editor applies.
 
-Data version: game client 1.2.3.115.
+Data version: game client 1.2.3.153 (hot update of 2026-12-18), extracted 2026-12-20.
 
 ## Run it
 
@@ -140,7 +140,7 @@ monster). A skill whose script has no class falls back to a generic formula, and
 
 ## Data
 
-`public/data` holds the master data the app loads: 42 JSON files, about 11 MB before compression. It contains
+`public/data` holds the master data the app loads: 46 JSON files, about 12 MB before compression. It contains
 names, numbers and ids taken from the game client's tables, nothing else.
 
 To replace it with a newer set, put the new JSON files in one folder and run:
