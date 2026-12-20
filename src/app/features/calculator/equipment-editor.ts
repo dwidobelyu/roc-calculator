@@ -81,8 +81,6 @@ import { plainText } from '../../shared/components/skill-description';
                     <input type="checkbox" [checked]="!!cardStars(row.state.cardIds[hole])" (change)="setCard(row.index, hole, other)" />
                     Awakened (+): unlocks card star and card level
                   </label>
-                } @else if (row.state.cardIds[hole] && !cardStars(row.state.cardIds[hole])) {
-                  <p class="muted small">This card has no awakened version in the game, so it has no star or level.</p>
                 }
                 @if (cardStars(row.state.cardIds[hole]); as stars) {
                   <label class="field">

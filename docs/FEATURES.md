@@ -14,7 +14,7 @@ and the counts are the sizes of those files.
 | Calculator | `#/` | Build a character, pick a target and an attack, read the damage. `#/?monster=<id>` opens it with that monster as the target |
 | Monsters | `#/monsters` | All 1,008 monsters: level, rank, race, element, size, HP; open one for its final stats and skills, or send it to the calculator |
 | Equipment | `#/equipment` | Every wearable item with the rules the equipment editor uses |
-| Cards | `#/cards` | All 1,757 cards with effects, album bonus and "+" versions |
+| Cards | `#/cards` | The 294 Card Handbook cards with effects and album bonus |
 | Player skills | `#/skills/player` | Browse job skills, card skills, equipment skills and buffs triggered by gear (Skill type filter) |
 | Monster skills | `#/skills/monster` | Browse the 1,398 skills monsters use |
 | Stalker Copy | `#/stalker-copy` | Which monster teaches which skill to a Stalker |
@@ -118,10 +118,11 @@ Trolley and Battle Bird.
 #### Cards in equipment
 
 - Each item shows exactly as many card slots as it has, and only cards that fit that slot (`cards.json`).
-- Card star (0 to 3) and card level apply to awakened "+" cards only (513 cards). The game levels and stars only
-  those cards; base cards keep their own stats. Each card slot has an "Awakened (+)" checkbox that swaps the card
-  for its other version (`awakenedCardId` / `baseCardId` in `cards.json`) and shows star and level. Cards with no
-  awakened version say so instead.
+- Only cards in the in-game Card Handbook are listed. Awakened "+", Sealed and Time-Space cards come from the
+  Ragnarok Origin tables the client shares and are not in Ragnarok Origin Classic, so they are not shipped.
+- Card star (0 to 3) and card level apply to awakened "+" cards only. The editor still supports them (an "Awakened
+  (+)" checkbox swaps the card through `awakenedCardId` / `baseCardId` in `cards.json`), but the current data has
+  none, so these controls do not appear.
 - Card level goes up to 15. The bonus is the sum of every level's bonus up to the chosen level, picked by the card's
   slot and quality (`card-levels.json`). Each star allows a higher level: Lv.5 at star 0, Lv.10 at star 1, Lv.15 at
   star 2. If you enter a level above the current star's cap, the editor raises the star to the lowest one that
@@ -328,10 +329,9 @@ normal, which is inferred). Filters by skill name or id and by the monster.
 
 ## Cards
 
-- Search by name, id or effect text. Filters: slot, quality, and version (base cards or awakened "+" cards).
+- Search by name, id or effect text. Filters: slot and quality.
 - Per card: slot, quality, attributes and effect text.
-- Deposit: the album bonus while the card is stored (`card-deposit.json`). A "+" card uses its base card's bonus.
-- Versions: a base card links to its "+" card and back. A "+" card lists its star 1 to 3 bonuses.
+- Deposit: the album bonus while the card is stored (`card-deposit.json`).
 - Script detail per effect: each effect line with its game effect type (such as `AddBuff`, `LuaScript` or
   `LuaScriptChangeAttr`), the script name and its parameters, and what the calculator does with it: attributes
   counted, proc expected value, fight-temp value, or description only. The effect type names are listed in
@@ -340,6 +340,8 @@ normal, which is inferred). Filters by skill name or id and by the monster.
 
 ## Equipment
 
+- Weapon, off-hand, armor, cape, boot and accessory list only the in-game Equipment Handbook items; the other rows
+  of the shared tables (Forge tiers such as Rosary I-IV, Smasher IV/V) are Ragnarok Origin content.
 - Every wearable item the calculator offers, in the same order as the editor. Face, Mouth, Back and Fashion are one
   combined row that lists the stats of each slot.
 - Filters: name or id, slot, weapon type, "Divine Armament only", and "Wearable by job". The job filter applies the
