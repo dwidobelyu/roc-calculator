@@ -7,17 +7,16 @@ import { plainText } from '../../shared/components/skill-description';
 import { Pager } from '../../shared/components/pager';
 
 const PAGE = 50;
-type Version = 'all' | 'base' | 'awakened';
 
-/** Card browser: slot, quality, attributes, effects with their scripts, album (deposit) bonus and "+" version. */
+/** Card browser: slot, quality, attributes, effects with their scripts, album (deposit) bonus. */
 @Component({
   selector: 'app-card-list-page',
   imports: [AttrList, EffectDetail, LoadState, Pager],
   template: `
     <h2>Cards</h2>
     <p class="muted">
-      Every card from EquipCardTable. Attributes and effects are what the card gives in an equipment slot; the deposit
-      bonus is what it gives once stored in the card album. Awakened "+" cards also list their star 1 to 3 bonuses.
+      Every card in the in-game Card Handbook. Attributes and effects are what the card gives in an equipment slot; the
+      deposit bonus is what it gives once stored in the card album.
     </p>
     @if (catalogService.current(); as cat) {
       <form class="filters" role="search" (submit)="$event.preventDefault()">
@@ -41,14 +40,6 @@ type Version = 'all' | 'base' | 'awakened';
             @for (q of qualities(); track q) {
               <option [value]="q">Quality {{ q }}</option>
             }
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">Version</span>
-          <select [value]="version()" (change)="reset(version, $any($event.target).value)">
-            <option value="all">Base and awakened</option>
-            <option value="base">Base cards</option>
-            <option value="awakened">Awakened "+" cards</option>
           </select>
         </label>
       </form>
@@ -144,7 +135,6 @@ export class CardListPage {
   protected readonly query = signal('');
   protected readonly slot = signal('');
   protected readonly quality = signal(0);
-  protected readonly version = signal<Version>('all');
   /** Current page, 0-based; every filter change goes back to page 1. */
   protected readonly page = signal(0);
   protected readonly PAGE = PAGE;
@@ -159,8 +149,7 @@ export class CardListPage {
     return this.cards().filter((c) =>
       (!q || c.name.toLowerCase().includes(q) || String(c.id) === q || this.summary(c).toLowerCase().includes(q)) &&
       (!this.slot() || (c.slotNames ?? []).includes(this.slot())) &&
-      (!this.quality() || c.color === this.quality()) &&
-      (this.version() === 'all' || (this.version() === 'awakened') === (c.baseCardId != null)));
+      (!this.quality() || c.color === this.quality()));
   });
   protected readonly visible = computed(() => this.filtered().slice(this.page() * PAGE, (this.page() + 1) * PAGE));
 
