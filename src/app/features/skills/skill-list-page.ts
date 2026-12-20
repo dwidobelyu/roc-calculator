@@ -1,17 +1,12 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { WEAPON_TYPES } from '../../core/engine/combat-tables';
-import { ScriptInfo, describeScript } from '../../core/engine/damage/script-docs';
-import { ElementSource, elementSource, elementSourceLabel } from '../../core/engine/skill-element';
 import {
   EMPTY_MONSTER_FILTER, ANY_EVENT, MonsterFilterState, eventNames, formGroup, isFilterActive, matchesEvent, matchesMonster,
 } from '../../core/engine/monster-filter';
-import { SkillEntry, SkillLevel } from '../../core/models/master-data.models';
-import { CALC_STATUS, calcStatus, damageText, useText } from '../../core/engine/skill-summary';
+import { SkillEntry } from '../../core/models/master-data.models';
+import { SkillTable, skillElementSource } from './skill-table';
 import { Catalog, CatalogService } from '../../core/services/catalog.service';
 import { LoadState } from '../../shared/components/load-state';
 import { MonsterFilter } from '../../shared/components/monster-filter';
-import { SkillDescription } from '../../shared/components/skill-description';
-import { SkillEffects } from '../../shared/components/skill-effects';
 import { Pager } from '../../shared/components/pager';
 import { AttrList } from '../../shared/components/attr-list';
 import { plainText } from '../../shared/components/skill-description';
@@ -32,7 +27,6 @@ const SOURCE_FILTERS: { value: SourceFilter; label: string }[] = [
 /** Skill types that list item effects adding a buff, and the item kind they list. */
 const TRIGGER_KIND: Partial<Record<Origin, GearKind>> = { card: 'card', inscription: 'inscription' };
 const GEAR_KIND: Record<GearKind, string> = { card: 'Card', equipment: 'Equipment', inscription: 'Inscription gem' };
-const DAMAGE_TYPES: Record<number, string> = { 0: 'Normal attack', 1: 'Physical', 2: 'Magic', 3: 'Special' };
 
 /**
  * Skill browser for one owner type (route data `owner`): player skills filter by job, monster skills by the
@@ -40,7 +34,7 @@ const DAMAGE_TYPES: Record<number, string> = { 0: 'Normal attack', 1: 'Physical'
  */
 @Component({
   selector: 'app-skill-list-page',
-  imports: [AttrList, LoadState, MonsterFilter, Pager, SkillDescription, SkillEffects],
+  imports: [AttrList, LoadState, MonsterFilter, Pager, SkillTable],
   template: `
     <h2>{{ owner() === 'player' ? 'Player skills' : 'Monster skills' }}</h2>
     <p class="muted">
@@ -143,74 +137,7 @@ const DAMAGE_TYPES: Record<number, string> = { 0: 'Normal attack', 1: 'Physical'
       <p #listTop class="small muted" role="status">{{ filtered().length }} skills match.</p>
       <app-pager [total]="filtered().length" [pageSize]="PAGE" [scrollTo]="listTop" [(page)]="page" label="Pages of skills, top" />
       @if (filtered().length) {
-        <div class="table-wrap stack">
-          <table class="skills">
-            <thead>
-              <tr>
-                <th scope="col">Skill</th><th scope="col">Damage at max level</th><th scope="col">Type and element</th>
-                <th scope="col">Cast, cooldown and SP</th><th scope="col">In the calculator</th>
-                <th scope="col">{{ ownerLabel() }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (s of visible(); track s.id) {
-                @let top = s.levels.at(-1)!;
-                <tr>
-                  @let info = script(s);
-                  @let calc = status(s, info);
-                  <td><strong>{{ s.name }}</strong><br /><span class="muted small">#{{ s.id }}{{ s.passive ? ', passive' : '' }}</span></td>
-                  <td data-label="Damage at max level"><span class="muted small">Lv.{{ top.level }}</span><br />{{ damage(top, s, calc) }}</td>
-                  <td data-label="Type and element">{{ damageType(s) }}<br /><span class="muted small">{{ elementLabel(cat, s) }}</span></td>
-                  <td data-label="Cast, cooldown and SP">{{ use(top) }}</td>
-                  <td data-label="In the calculator">{{ STATUS[calc] }}</td>
-                  <td class="small" [attr.data-label]="ownerLabel()">{{ owners(cat, s) }}</td>
-                </tr>
-                <tr class="desc-row">
-                  <td colspan="6">
-                    <details>
-                      <summary>Full description of {{ s.name }}, every level</summary>
-                      <app-skill-description [skill]="s" />
-                    </details>
-                    <details #fx (toggle)="toggleEffects(s.id, fx.open)">
-                      <summary>Effects of {{ s.name }}: target, range and buffs</summary>
-                      @if (openEffects().has(s.id)) {
-                        <app-skill-effects [skillId]="s.id" [names]="cat.attrNames" />
-                      }
-                    </details>
-                    <details>
-                      <summary>How the calculator computes {{ s.name }}</summary>
-                      <dl class="skill-facts">
-                        <dt>Element</dt>
-                        <dd>{{ elementLabel(cat, s) }}. {{ elementNote(s) }}</dd>
-                        @if (s.weaponTypes?.length) {
-                          <dt>Needs weapon</dt>
-                          <dd>{{ weapons(s) }}</dd>
-                        }
-                        <dt>Damage script</dt>
-                        <dd>
-                          <code>{{ info.script || 'none' }}</code>: {{ STATUS[calc] }}.
-                          @if (info.status === 'approximated') {
-                            No port of this script yet; computed with the generic <code>{{ info.formula!.script }}</code>.
-                          }
-                        </dd>
-                        @if (info.doc; as doc) {
-                          <dt>What it computes</dt>
-                          <dd>{{ doc.summary }}</dd>
-                          @if (doc.skipped) {
-                            <dt>Not computed</dt>
-                            <dd>{{ doc.skipped }}</dd>
-                          }
-                          <dt>Source</dt>
-                          <dd>damage_calculator.lua line {{ doc.line }}</dd>
-                        }
-                      </dl>
-                    </details>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
+        <app-skill-table [skills]="visible()" [catalog]="cat" [ownerLabel]="ownerLabel()" [owners]="ownerFn" />
         <app-pager [total]="filtered().length" [pageSize]="PAGE" [scrollTo]="listTop" [(page)]="page" label="Pages of skills, bottom" />
       } @else {
         <p class="empty">No skill matches these filters.</p>
@@ -359,21 +286,12 @@ export class SkillListPage {
   protected readonly ownerLabel = computed(() =>
     this.owner() === 'monster' ? 'Monsters' : this.origin() === 'job' ? 'Jobs' : this.origin() === 'card' ? 'Granted by card'
       : 'Transformed into');
-  /** Skills whose effect panel is open; the 690 KB effect file loads only when one opens. */
-  protected readonly openEffects = signal(new Set<number>());
-
-  protected toggleEffects(id: number, open: boolean): void {
-    const next = new Set(this.openEffects());
-    if (open) next.add(id); else next.delete(id);
-    this.openEffects.set(next);
-  }
   protected readonly jobId = signal(0);
   protected readonly monsterFilter = signal<MonsterFilterState>(EMPTY_MONSTER_FILTER);
   protected readonly sourceFilter = signal<SourceFilter>('any');
   /** Current page, 0-based; every filter change goes back to page 1. */
   protected readonly page = signal(0);
   protected readonly SOURCE_FILTERS = SOURCE_FILTERS;
-  protected readonly STATUS = CALC_STATUS;
   protected readonly PAGE = PAGE;
 
   protected readonly filtered = computed(() => {
@@ -410,58 +328,18 @@ export class SkillListPage {
     this.triggerPage.set(0);
   }
 
-  protected damageType(s: SkillEntry): string {
-    return DAMAGE_TYPES[s.damageType] ?? 'None';
-  }
-
-  protected script(s: SkillEntry): ScriptInfo {
-    return describeScript(s.levels.at(-1)!.script, s.damageType);
-  }
-
-  private source(s: SkillEntry): ElementSource {
-    const kind = this.script(s).formula?.damageKind ?? (s.damageType === 2 ? 'magic' : 'physical');
-    return elementSource(s, kind);
-  }
-
   private matchesSource(s: SkillEntry, f: SourceFilter): boolean {
     if (f === 'any') return true;
-    const src = this.source(s);
+    const src = skillElementSource(s);
     if (f === 'arrow') return src.kind === 'weapon' && src.arrows > 0;
     return src.kind === f;
   }
 
-  protected elementLabel(cat: Catalog, s: SkillEntry): string {
-    return elementSourceLabel(this.source(s), (id) =>
-      (cat.enums.elements.find((e) => e.id === id)?.name ?? `#${id}`).replace(' Lv.1', ''));
-  }
-
-  protected elementNote(s: SkillEntry): string {
-    const src = this.source(s);
-    switch (src.kind) {
-      case 'fixed': return 'The weapon and arrow element do not change it.';
-      case 'forced-neutral': return 'Always neutral, even with an elemental weapon, arrow or endow.';
-      case 'spell-neutral': return 'A spell with no element of its own; the weapon element does not apply (inferred).';
-      case 'weapon': return src.arrows > 0
-        ? 'Takes the element of the loaded arrow; without an elemental arrow, the weapon element (inferred from the arrow use flag).'
-        : 'Takes the weapon element (weapon, card or endow) (inferred: the skill has no element of its own).';
-    }
-  }
-
-  protected weapons(s: SkillEntry): string {
-    return (s.weaponTypes ?? []).map((w) => WEAPON_TYPES[w] ?? `#${w}`).join(', ');
-  }
-
-  protected status(s: SkillEntry, info: ScriptInfo) {
-    return calcStatus(info.status, s.desc ?? '');
-  }
-
-  protected damage(level: SkillLevel, s: SkillEntry, status: ReturnType<typeof calcStatus>): string {
-    return damageText(level, s.damageType, status);
-  }
-
-  protected use(level: SkillLevel): string {
-    return useText(level);
-  }
+  /** Owner column text for the skill table; bound once so the table input stays stable. */
+  protected readonly ownerFn = (s: SkillEntry): string => {
+    const cat = this.catalogService.current();
+    return cat ? this.owners(cat, s) : '';
+  };
 
   protected owners(cat: Catalog, s: SkillEntry): string {
     if (this.owner() === 'player') {
