@@ -1,14 +1,14 @@
 import { Attr } from '../models/attr';
 import { EquipSlotState, PlayerBuild, SourcePick } from '../models/build.models';
 import { Combatant } from '../models/combat.models';
-import { LeveledBonus, MonsterEntry, StatBonus } from '../models/master-data.models';
+import { EquipmentEntry, LeveledBonus, MonsterEntry, StatBonus } from '../models/master-data.models';
 import { Catalog } from '../services/catalog.service';
 import { AttrSheet } from './attr-sheet';
 import { calculateAttributes } from './attribute-calculator';
 import { BOSS_RANKS } from './combat-tables';
 import { canEquip, jobLineIds, slotAvailable } from './equipment-rules';
 import { DivineBuild, buildAttrs } from './divine-build';
-import { StatReader, entryEffectAttrs } from './entry-effects';
+import { StatReader, buffEntryEffects, entryEffectAttrs } from './entry-effects';
 import { MAX_ENCHANT_LINES, countedEnchants, enchantOptionsFor } from './item-options';
 import { REFINE_TOTAL_SLOTS, canLevelCard, inscriptionAttrs, slotItemId, socketedCard } from './item-upgrades';
 import { ammoFor } from './ammo';
@@ -64,20 +64,12 @@ export function equipmentContributions(build: PlayerBuild, cat: Catalog): Source
     if (enhance) {
       out.push({ label: `${eq.slotName} enhance Lv.${enhance}`, attrs: levelAttrs(cat.enhanceBySlot.get(eq.slot), enhance) });
     }
-    // only as many cards as the item has slots
-    s.cardIds.slice(0, eq.holeNum).forEach((id, hole) => {
-      const card = cat.cardById.get(id);
-      if (!card || !card.slots.includes(eq.slot)) return;
-      // only awakened "+" cards have stars and levels; a base card counts its own attributes only
-      const awakened = canLevelCard(card);
-      const star = awakened ? s.cardLevels?.[hole] ?? 0 : 0;
-      const lv = awakened ? s.cardLv?.[hole] ?? 0 : 0;
-      const socketed = socketedCard(cat.cardLevels, card, star, lv);
+    for (const { card, star, lv, socketed } of slotCards(s, eq, cat)) {
       out.push({
         label: card.name + (star ? ` star ${star}` : '') + (lv ? ` Lv.${lv}` : ''),
         attrs: [...socketed.attrs, ...socketed.effects.flatMap((e) => cat.equipBuffAttrs.get(e.effectId) ?? [])],
       });
-    });
+    }
     if (s.affixes?.length) out.push(...picksOf(`${eq.name} trait`, s.affixes, cat.divineAffixes.get(eq.affixGarage ?? 0) ?? [], eq.maxAffixes ?? 0));
     out.push(...picksOf(`${eq.name} enchant`, countedEnchants(s.enchants), enchantOptionsFor(cat.enchantOptions, eq), MAX_ENCHANT_LINES));
     const gem = s.inscription != null && cat.inscriptionOrnaments.has(eq.id) ? cat.inscriptionById.get(s.inscription) : undefined;
@@ -95,12 +87,29 @@ function picksOf(label: string, picks: SourcePick[] | undefined, valid: StatOpti
   });
 }
 
+/** Cards socketed in a worn item that fit its slot, with the star and level they count at. */
+function slotCards(s: EquipSlotState, eq: EquipmentEntry, cat: Catalog) {
+  // only as many cards as the item has slots
+  return s.cardIds.slice(0, eq.holeNum).flatMap((id, hole) => {
+    const card = cat.cardById.get(id);
+    if (!card || !card.slots.includes(eq.slot)) return [];
+    // only awakened "+" cards have stars and levels; a base card counts its own attributes only
+    const awakened = canLevelCard(card);
+    const star = awakened ? s.cardLevels?.[hole] ?? 0 : 0;
+    const lv = awakened ? s.cardLv?.[hole] ?? 0 : 0;
+    return [{ card, star, lv, socketed: socketedCard(cat.cardLevels, card, star, lv) }];
+  });
+}
+
 /** The Divine Build the slot carries, when its item has it. */
 function pickedDivineBuild(s: EquipSlotState, equipId: number, cat: Catalog): DivineBuild | undefined {
   return s.build != null ? cat.divineBuilds.get(equipId)?.find((b) => b.fatherId === s.build) : undefined;
 }
 
-/** Worn items' scripted entries and those of their Divine Build (refine steps, stat-dependent bonuses); `stat` reads the wearer's final attributes. */
+/**
+ * Worn items' scripted entries, those of their Divine Build and their cards' refine-scripted effects (refine steps,
+ * stat-dependent bonuses); `stat` reads the wearer's final attributes.
+ */
 export function entryEffectContributions(build: PlayerBuild, cat: Catalog, stat: StatReader): SourceContribution[] {
   const line = jobLineIds(cat.jobs, build.jobId);
   return build.equipment.flatMap((s) => {
@@ -110,7 +119,14 @@ export function entryEffectContributions(build: PlayerBuild, cat: Catalog, stat:
     const divineBuild = pickedDivineBuild(s, eq.id, cat);
     const effects = [...(eq.entryEffects ?? []), ...(divineBuild?.entryEffects ?? [])];
     const attrs = effects.flatMap((e) => entryEffectAttrs(e, s.refine ?? 0, stat));
-    return attrs.length ? [{ label: `${eq.name} effects`, attrs }] : [];
+    const out = attrs.length ? [{ label: `${eq.name} effects`, attrs }] : [];
+    // card effects scripted on the refine of the item they sit in (JingLianCard)
+    for (const { card, socketed } of slotCards(s, eq, cat)) {
+      const cardAttrs = socketed.effects.flatMap((e) => buffEntryEffects(cat.equipBuffById.get(e.effectId)))
+        .flatMap((e) => entryEffectAttrs(e, s.refine ?? 0, stat));
+      if (cardAttrs.length) out.push({ label: `${card.name} effects`, attrs: cardAttrs });
+    }
+    return out;
   });
 }
 

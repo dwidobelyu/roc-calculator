@@ -120,6 +120,17 @@ describe('cards on equipment', () => {
     expect(at(17, 300)).toEqual([{ attr: 27, value: 250 }]);
     expect(at(11, 235)).toEqual([]);
   });
+
+  it('a card effect scripted on refine counts from the refine of its item (Vagabond Wolf: +12 PDMG +3%)', () => {
+    const wolf = { id: 13, name: 'Vagabond Wolf', slots: [1], attrs: [], effects: [{ effectId: 510025919 }] };
+    const buff = { id: 510025919, name: '', desc: '', attrs: [],
+      script: [{ effectType: 20, param: 'JingLianCard|jinglian=12|attr1=65|value1=300' }] };
+    const withCard = { ...cat, cardById: new Map([[13, wolf]]), equipBuffById: new Map([[buff.id, buff]]) } as unknown as Catalog;
+    const at = (refine: number) => entryEffectContributions({ ...emptyBuild(), jobId: 2000,
+      equipment: [{ slot: 1, equipId: 1, refine, enhance: 0, cardIds: [13] }] }, withCard, () => 0).flatMap((c) => c.attrs);
+    expect(at(17)).toEqual([{ attr: 65, value: 300 }]);
+    expect(at(11)).toEqual([]);
+  });
 });
 
 describe('monster filter', () => {

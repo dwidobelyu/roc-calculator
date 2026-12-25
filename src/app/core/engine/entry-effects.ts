@@ -1,5 +1,6 @@
 import { Attr } from '../models/attr';
 import { EquipmentEntry, StatBonus } from '../models/master-data.models';
+import { EquipBuff, scriptParts } from './item-effects';
 
 type EntryEffect = NonNullable<EquipmentEntry['entryEffects']>[number];
 /** Reads a final attribute of the wearer (the first pass of the sheet). */
@@ -12,6 +13,15 @@ const FINAL_OF: Readonly<Record<number, number>> = {
 };
 const SIX_FINALS = Object.values(FINAL_OF);
 const SIX_EQUIPS = Object.keys(FINAL_OF).map(Number);
+
+/** The Lua attribute scripts (effect type 20) of a gear/card buff, in the shape entryEffectAttrs reads. */
+export function buffEntryEffects(buff: EquipBuff | undefined): EntryEffect[] {
+  return (buff?.script ?? []).filter((s) => s.effectType === 20).map((s) => {
+    const { name, args } = scriptParts(s.param);
+    const params = Object.fromEntries(args.map((a) => a.split('=')).map(([k, v]) => [k, Number(v)]));
+    return { effectId: buff!.id, script: name, params };
+  });
+}
 
 /** Higher side gets `value`, a tie gives both `tie`. */
 function higherOf(a: number, b: number, incA: number, incB: number, value: number, tie: number): StatBonus[] {
@@ -42,6 +52,8 @@ export function entryEffectAttrs(e: EntryEffect, refine: number, stat: StatReade
   switch (e.script) {
     case 'Jinglian': // :763
       return refined ? [{ attr: p('attr1'), value: p('value1') }] : [];
+    case 'JingLianCard': // :925, refine of the item the card sits in; +0 never counts
+      return refine > 0 && refined ? [{ attr: p('attr1'), value: p('value1') }] : [];
     case 'Jinglian2': // :12542
       return refined ? [{ attr: p('attr1'), value: p('value1') }, { attr: p('attr2'), value: p('value2') }] : [];
     case 'JinglianPer': { // :1029
