@@ -23,24 +23,32 @@ export function statValue(a: AttrSheet, [id, , format, children = []]: StatRow):
   }
 }
 
-/** Final stats laid out like the in-game character panel (Base, Basic, Advanced, and non-zero Special stats). */
+/**
+ * Final stats laid out like the in-game Character > Details panel: the six stats as Stats + Bonus, then the
+ * collapsible General Stats and Quasi-Stats sections (two per row, the game's left/right pairs) and Special
+ * (one per row, only rows that are not 0).
+ */
 @Component({
   selector: 'app-stats-summary',
   template: `
-    <h4 class="sub-head">Base Stats</h4>
-    <dl class="stats">
-      @for (r of base(); track r.label) {
-        <div><dt>{{ r.label }}</dt><dd class="num">{{ r.points }} <span class="muted">+{{ r.bonus }}</span></dd></div>
-      }
-    </dl>
+    <table class="base-stats">
+      <thead><tr><th scope="col"></th><th scope="col" class="num">Stats</th><th scope="col" class="num">Bonus</th></tr></thead>
+      <tbody>
+        @for (r of base(); track r.label) {
+          <tr><th scope="row">{{ r.label }}</th><td class="num">{{ r.points }}</td><td class="num">{{ r.bonus }}</td></tr>
+        }
+      </tbody>
+    </table>
     @for (g of groups(); track g.title) {
       @if (g.rows.length) {
-        <h4 class="sub-head">{{ g.title }}</h4>
-        <dl class="stats" [class.stats-wide]="g.wide">
-          @for (r of g.rows; track r.id) {
-            <div><dt>{{ r.label }}</dt><dd class="num">{{ r.value }}</dd></div>
-          }
-        </dl>
+        <details class="stat-section" open>
+          <summary>{{ g.title }}</summary>
+          <dl class="stats" [class.stats-pairs]="g.pairs" [class.stats-single]="!g.pairs">
+            @for (r of g.rows; track r.id) {
+              <div><dt>{{ r.label }}</dt><dd class="num">{{ r.value }}</dd></div>
+            }
+          </dl>
+        </details>
       }
     }
   `,
@@ -57,9 +65,9 @@ export class StatsSummary {
     const a = this.combatant().attrs;
     const rows = (list: readonly StatRow[]) => list.map((r) => ({ id: r[0], label: r[1], value: statValue(a, r) }));
     return [
-      { title: 'Basic Stats', wide: false, rows: rows(BASIC_STATS) },
-      { title: 'Advanced Stats', wide: false, rows: rows(ADVANCED_STATS) },
-      { title: 'Special Stats', wide: true, rows: rows(SPECIAL_STATS.filter(([id]) => a.get(id) !== 0)) },
+      { title: 'General Stats', pairs: true, rows: rows(BASIC_STATS) },
+      { title: 'Quasi-Stats', pairs: true, rows: rows(ADVANCED_STATS) },
+      { title: 'Special', pairs: false, rows: rows(SPECIAL_STATS.filter(([id]) => a.get(id) !== 0)) },
     ];
   });
 }

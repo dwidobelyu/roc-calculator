@@ -227,7 +227,17 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .stats dt, .facts dt { color: var(--muted); }
 .stats dd, .facts dd { margin: 0; font-weight: 600; }
 .facts { margin-bottom: 0.75rem; }
-.stats-wide { grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+/* stat panel: same pairs and order as the in-game Character > Details panel, for side-by-side checks */
+.stats-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stats-single { grid-template-columns: minmax(0, 1fr); }
+.base-stats { width: 100%; border-collapse: collapse; margin-bottom: 0.5rem; }
+.base-stats th, .base-stats td { padding: 0.125rem 0; border-bottom: var(--hair) dotted var(--line); text-align: left; }
+.base-stats .num { width: 25%; text-align: right; }
+.base-stats thead th { color: var(--muted); font-weight: 600; }
+.stat-section > summary { min-height: var(--tap); display: flex; align-items: center; gap: 0.5rem; font-weight: 700; list-style: none; }
+.stat-section > summary::-webkit-details-marker { display: none; }
+.stat-section > summary::before { content: '+'; width: 1em; color: var(--accent); }
+.stat-section[open] > summary::before { content: '\2212'; }
 
 /* result: the one focal point */
 .result { background: var(--surface); border: var(--hair) solid var(--line); border-radius: var(--radius); padding: 1rem; margin-top: 0.5rem; }

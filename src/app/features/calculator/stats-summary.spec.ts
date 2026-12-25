@@ -1,8 +1,10 @@
+import { TestBed } from '@angular/core/testing';
 import { AttrSheet } from '../../core/engine/attr-sheet';
 import { calculateAttributes } from '../../core/engine/attribute-calculator';
 import type { JobTables } from '../../core/models/master-data.models';
 import { ADVANCED_STATS, BASIC_STATS, SPECIAL_STATS, StatRow } from '../../core/models/stat-panel';
-import { statValue } from './stats-summary';
+import { Combatant } from '../../core/models/combat.models';
+import { StatsSummary, statValue } from './stats-summary';
 
 const row = (list: readonly StatRow[], id: number) => list.find((r) => r[0] === id)!;
 
@@ -30,5 +32,22 @@ describe('in-game stat panel values', () => {
     expect(s.get(131)).toBe(10); // VIT / 5
     expect(s.get(132)).toBe(10); // INT / 6
     expect(s.get(116)).toBe(12500);
+  });
+});
+
+describe('stat panel layout', () => {
+  it('shows the game sections in order, General and Quasi-Stats as left/right pairs, Special only non-zero rows', () => {
+    const attrs = new AttrSheet();
+    attrs.set(225, 1000);
+    const f = TestBed.createComponent(StatsSummary);
+    f.componentRef.setInput('combatant', { attrs } as unknown as Combatant);
+    f.detectChanges();
+    const el: HTMLElement = f.nativeElement;
+    expect([...el.querySelectorAll('summary')].map((s) => s.textContent?.trim())).toEqual(['General Stats', 'Quasi-Stats', 'Special']);
+    const labels = (i: number) => [...el.querySelectorAll('dl')[i].querySelectorAll('dt')].map((d) => d.textContent);
+    expect(labels(0).slice(0, 4)).toEqual(['HP', 'SP', 'PATK', 'PDEF']);
+    expect(labels(1).slice(0, 4)).toEqual(['ASPD', 'MSPD', 'Variable CT', 'Variable CT']);
+    expect(labels(2)).toEqual(['DMG vs BOSS']);
+    expect(el.querySelectorAll('dl')[0].classList).toContain('stats-pairs');
   });
 });
