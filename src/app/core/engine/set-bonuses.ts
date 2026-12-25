@@ -101,7 +101,7 @@ export function featherSetBonuses(build: PlayerBuild, cat: Catalog): ActiveSet[]
 
 /**
  * One statue's feather set: the set level is the LOWEST counted feather level of the statue, so evenly levelled
- * feathers beat one high feather among low ones.  is the game's "Set Stat" part; the rest boosts the feathers
+ * feathers beat one high feather among low ones. `flat` is the game's "Set Stat" part; the rest boosts the feathers
  * (the game's "Feather Bonuses Overview" is feathers + boost). Undefined when no set is met.
  */
 export function featherStatueSet(statue: string, feathers: readonly (FeatherPick | null)[], baseLevel: number, cat: Catalog): (ActiveSet & { flat: StatBonus[] }) | undefined {

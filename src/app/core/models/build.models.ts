@@ -1,4 +1,3 @@
-import { FEATHER_SLOTS } from '../engine/feathers';
 import { StatBonus } from './master-data.models';
 
 /** One row picked in a stat-source panel: an option id plus the level or rolled value the user set. */
@@ -59,7 +58,7 @@ export interface PlayerBuild {
   mounted: boolean;
   /** Active mount; null = the job's own mount (e.g. Alpaca for a Priest). */
   mountId: number | null;
-  /** The feather slots, 5 per Valkyrie statue (see FEATHER_SLOTS); null = empty slot. Older builds may be shorter. */
+  /** The feather slots, 5 per Valkyrie statue (see engine/feathers FEATHER_SLOTS); null = empty slot. May be shorter. */
   feathers: (FeatherPick | null)[];
   /** Deployed and assist pet slots; null = empty. Deployed slot 1 is the pet that attacks ("Your pet"). */
   pets: { deployed: (PetPick | null)[]; assist: (PetPick | null)[] };
@@ -116,7 +115,7 @@ export function emptyBuild(name = 'New build'): PlayerBuild {
     ammoId: null,
     mounted: false,
     mountId: null,
-    feathers: Array.from({ length: FEATHER_SLOTS.length }, () => null),
+    feathers: [], // the feather editor pads it to every statue slot
     pets: { deployed: Array.from({ length: DEPLOYED_PET_SLOTS }, () => null), assist: Array.from({ length: ASSIST_PET_SLOTS }, () => null) },
     sources: {},
     extraAttrs: [],
