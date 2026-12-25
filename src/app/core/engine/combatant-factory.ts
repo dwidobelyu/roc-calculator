@@ -10,7 +10,7 @@ import { canEquip, jobLineIds, slotAvailable } from './equipment-rules';
 import { buildAttrs } from './divine-build';
 import { StatReader, entryEffectAttrs } from './entry-effects';
 import { MAX_ENCHANT_LINES, countedEnchants, enchantOptionsFor } from './item-options';
-import { canLevelCard, slotItemId, socketedCard } from './item-upgrades';
+import { REFINE_TOTAL_SLOTS, canLevelCard, inscriptionAttrs, slotItemId, socketedCard } from './item-upgrades';
 import { ammoFor } from './ammo';
 import { DynamicMonsterInput, dynamicMonsterStats } from './dynamic-monster';
 import { petAttrs, petRawSheet } from './pet-combatant';
@@ -39,6 +39,9 @@ const levelAttrs = (levels: LeveledBonus[] | undefined, lv: number) =>
 export function equipmentContributions(build: PlayerBuild, cat: Catalog): SourceContribution[] {
   const out: SourceContribution[] = [];
   const line = jobLineIds(cat.jobs, build.jobId);
+  const totalRefine = build.equipment
+    .filter((s) => REFINE_TOTAL_SLOTS.has(s.slot) && s.equipId != null)
+    .reduce((sum, s) => sum + s.refine, 0);
   for (const s of build.equipment) {
     const itemId = slotItemId(s.slot, s.equipId); // Face/Mouth/Back/Fashion always wear their fixed item
     const eq = itemId != null ? cat.equipById.get(itemId) : undefined;
@@ -78,7 +81,7 @@ export function equipmentContributions(build: PlayerBuild, cat: Catalog): Source
     if (s.affixes?.length) out.push(...picksOf(`${eq.name} trait`, s.affixes, cat.divineAffixes.get(eq.affixGarage ?? 0) ?? [], eq.maxAffixes ?? 0));
     out.push(...picksOf(`${eq.name} enchant`, countedEnchants(s.enchants), enchantOptionsFor(cat.enchantOptions, eq, line), MAX_ENCHANT_LINES));
     const gem = s.inscription != null && cat.inscriptionOrnaments.has(eq.id) ? cat.inscriptionById.get(s.inscription) : undefined;
-    if (gem) out.push({ label: `${eq.name} inscription: ${gem.name}`, attrs: gem.attrs });
+    if (gem) out.push({ label: `${eq.name} inscription: ${gem.name}`, attrs: inscriptionAttrs(gem, totalRefine) });
   }
   return out;
 }
@@ -307,7 +310,7 @@ export function monsterCombatant(m: MonsterEntry, cat: Catalog, extra: StatBonus
 }
 
 /**
- * Deployed pets: evolution deployed bonus. Assist pets: evolution assist bonus. ROC has no pet star step, so the
+ * Every pet: evolution tier bonus, plus the deployed or the assist bonus. ROC has no pet star step, so the
  * PetRankUpTable star bonus is not added.
  */
 export function petContributions(build: PlayerBuild, cat: Catalog): SourceContribution[] {

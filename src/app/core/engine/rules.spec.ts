@@ -4,6 +4,7 @@ import type { Catalog } from '../services/catalog.service';
 import { fillDescription } from '../../shared/components/skill-description';
 import { equipmentContributions } from './combatant-factory';
 import { EnchantOption, countedEnchants, enchantOptionsFor, enchantSlotOptions } from './item-options';
+import { InscriptionGem, REFINE_TOTAL_SLOTS, inscriptionAttrs } from './item-upgrades';
 import { EMPTY_MONSTER_FILTER, FilterableMonster, MonsterFilterState, ALL_MONSTERS, ANY_EVENT, eventNames, formGroup, matchesEvent, matchesMonster } from './monster-filter';
 import { MAX_BASE_LEVEL, maxAffordable, pointsAt, spent } from './stat-points';
 
@@ -100,6 +101,16 @@ describe('cards on equipment', () => {
       .flatMap((c) => c.attrs);
     expect(on(2)).toEqual([{ attr: 48, value: 1200 }]);
     expect(on(1)).toEqual([]);
+  });
+
+  it('Refined Tempered stacks once per 3 refine on weapon, armor, cape, boots and accessories, not off-hand', () => {
+    const gem: InscriptionGem = { id: 1, name: 'Tempered', stat: '', quality: 3, rare: true, season: 1, attrs: [],
+      effects: [{ effectId: 1, desc: '', script: [{ effectType: 20, param: 'RefineTotalSideAttr|FixPhys=6|FixMagic=2|PerAtk=18' }] }] };
+    expect(inscriptionAttrs(gem, 35)).toEqual([
+      { attr: 43, value: 66 }, { attr: 45, value: 22 }, { attr: 28, value: 198 }, { attr: 37, value: 198 },
+    ]);
+    expect(inscriptionAttrs(gem, 2)).toEqual([]);
+    expect(REFINE_TOTAL_SLOTS.has(2)).toBe(false);
   });
 });
 

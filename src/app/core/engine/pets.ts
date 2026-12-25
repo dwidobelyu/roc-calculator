@@ -8,17 +8,21 @@ export interface PetEntry {
   name: string;
   /** PetRankUpTable rows in order: owner bonus (attrs) and permanent owner bonus (foreverAttrs), summed per step. */
   starLevels: { rank: number; rankUp: number; attrs: StatBonus[]; foreverAttrs: StatBonus[] }[];
-  /** PetEvolutionTable per rank: fightAttrs while deployed, assistAttrs while assisting. */
-  evolution?: { rank: number; fightAttrs: StatBonus[]; assistAttrs: StatBonus[] }[];
+  /**
+   * PetEvolutionTable per rank: attrs (the tier's "Character stats increased", in either slot), fightAttrs while
+   * deployed, assistAttrs while assisting.
+   */
+  evolution?: { rank: number; attrs?: StatBonus[]; fightAttrs: StatBonus[]; assistAttrs: StatBonus[] }[];
 }
 
 /**
- * Evolution bonus at a rank for a deployed or an assist pet. Inferred: PetEvolutionTable may no longer be live
- * (only BDTrainGroundMgr reads it client-side); the real assist bonus is sent by the server.
+ * Evolution bonus at a rank: the tier bonus plus the deployed or assist bonus. The tier bonus matches the game's
+ * Promotion Preview and closed the owner's Max HP% gap (6 pets at tier 4+ x 0.15%); the slot bonus is inferred
+ * (only BDTrainGroundMgr reads PetEvolutionTable client-side).
  */
 export function petEvolutionAttrs(pet: PetEntry, rank: number, state: 'deployed' | 'assist'): StatBonus[] {
   const row = pet.evolution?.findLast((e) => e.rank <= rank);
-  return (state === 'deployed' ? row?.fightAttrs : row?.assistAttrs) ?? [];
+  return [...(row?.attrs ?? []), ...((state === 'deployed' ? row?.fightAttrs : row?.assistAttrs) ?? [])];
 }
 
 /** Highest evolution rank in the data (0 when the pet has none). */

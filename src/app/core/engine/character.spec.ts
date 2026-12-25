@@ -74,17 +74,17 @@ describe('pets', () => {
     deltas: { 9: Array.from({ length: PET_MAX_LEVEL }, (_, i) => [i === 0 ? 0 : 10, 1]) },
   };
 
-  it('deployed pets add the evolution deployed bonus, assist pets the assist bonus; no star step bonus', () => {
+  it('every pet adds its tier bonus, plus the deployed or the assist bonus; no star step bonus', () => {
     const evo = { ...pet, evolution: [
-      { rank: 0, fightAttrs: [{ attr: 50, value: 20 }], assistAttrs: [{ attr: 47, value: 50 }] },
-      { rank: 1, fightAttrs: [{ attr: 50, value: 40 }], assistAttrs: [{ attr: 47, value: 90 }] },
+      { rank: 0, attrs: [{ attr: 47, value: 10 }], fightAttrs: [{ attr: 50, value: 20 }], assistAttrs: [{ attr: 47, value: 50 }] },
+      { rank: 1, attrs: [{ attr: 421, value: 3 }], fightAttrs: [{ attr: 50, value: 40 }], assistAttrs: [{ attr: 47, value: 90 }] },
     ] };
     const cat = { petById: new Map([[1001, evo]]) } as unknown as Catalog;
     const pick = { petId: 1001, level: 99, evolution: 1 };
     const build = { ...emptyBuild(), pets: { deployed: [pick, null], assist: [null, { ...pick, evolution: 0 }] } };
     expect(petContributions(build, cat)).toEqual([
-      { label: 'Deployed pet 1: Poring evolution 1', attrs: [{ attr: 50, value: 40 }] },
-      { label: 'Assist pet 2: Poring evolution 0', attrs: [{ attr: 47, value: 50 }] },
+      { label: 'Deployed pet 1: Poring evolution 1', attrs: [{ attr: 421, value: 3 }, { attr: 50, value: 40 }] },
+      { label: 'Assist pet 2: Poring evolution 0', attrs: [{ attr: 47, value: 10 }, { attr: 47, value: 50 }] },
     ]);
   });
 

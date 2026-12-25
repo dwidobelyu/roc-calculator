@@ -1,3 +1,4 @@
+import { Attr } from '../models/attr';
 import { EquipmentEntry, StatBonus } from '../models/master-data.models';
 
 /** card-levels.json: CardLevelTable.LevelUpAddAttr summed per (slot/quality) group (CardEvolutionMgr.GetCardAttr). */
@@ -89,6 +90,25 @@ export interface InscriptionGem {
 export interface InscriptionData {
   ornamentIds: number[];
   gems: InscriptionGem[];
+}
+
+/** Calculator slots RefineTotalSideAttr sums (EquipPos 0 and 5-9): weapon, armor, cape, boots, both accessories. */
+export const REFINE_TOTAL_SLOTS: ReadonlySet<number> = new Set([1, 3, 4, 5, 6]);
+
+/**
+ * A gem's attrs plus its RefineTotalSideAttr script (Refined Tempered, buff_trigger_result_change_attr.lua:16010):
+ * one stack per 3 levels of `totalRefine`, each adding FixPhys Ignore PDEF, FixMagic Ignore MDEF and PerAtk PATK/MATK %.
+ */
+export function inscriptionAttrs(gem: InscriptionGem, totalRefine: number): StatBonus[] {
+  const stacks = Math.floor(totalRefine / 3);
+  const scripted = gem.effects.flatMap((e) => e.script ?? []).flatMap((line) => {
+    const [name, ...args] = line.param.split('|');
+    if (name !== 'RefineTotalSideAttr' || stacks <= 0) return [];
+    const p = Object.fromEntries(args.map((a) => a.split('=')));
+    return ([[Attr.IGNORE_DEF, p['FixPhys']], [Attr.IGNORE_MDEF, p['FixMagic']], [Attr.WEAPON_ATK_PER, p['PerAtk']], [Attr.WEAPON_MATK_PER, p['PerAtk']]] as const)
+      .map(([attr, v]) => ({ attr, value: Number(v) * stacks }));
+  });
+  return [...gem.attrs, ...scripted];
 }
 
 /**

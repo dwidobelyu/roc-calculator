@@ -10,15 +10,15 @@ import { SectionPanel } from '../../shared/components/section-panel';
 type PetState = 'deployed' | 'assist';
 
 /**
- * Deployed and assist pet slots (no star step: ROC has none). Deployed: evolution deployed bonus; slot 1 is also the attacking pet,
- * so it takes a pet level (the pet's own stats). Assist: evolution assist bonus.
+ * Deployed and assist pet slots (no star step: ROC has none). Every pet gives its tier bonus. Deployed: plus the evolution
+ * deployed bonus; slot 1 is also the attacking pet, so it takes a pet level (the pet's own stats). Assist: plus the assist bonus.
  */
 @Component({
   selector: 'app-pet-editor',
   imports: [AttrList, NumberField, SectionPanel],
   template: `
     <app-section-panel title="Pets" [badge]="count() || ''"
-      hint="Deployed pets give the evolution deployed bonus, assist pets the evolution assist bonus. The evolution bonus is inferred from PetEvolutionTable; the game sends the real assist bonus from its server.">
+      hint="Add every pet you own. Each gives its tier bonus (Promotion Preview, Character stats increased), plus the evolution deployed bonus when deployed or the assist bonus when assisting.">
       @for (state of states; track state) {
         <h3 class="sub-head">{{ state === 'deployed' ? 'Deployed pets' : 'Assist pets' }}</h3>
         @for (pick of value()[state]; track $index; let i = $index) {
