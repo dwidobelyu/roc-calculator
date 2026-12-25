@@ -1,5 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { ProcSource } from '../engine/procs';
+import { DivineBuild, DivineLegendaryEntry } from '../engine/divine-build';
+import { DivineAffixRow, divineAffixPools } from '../engine/divine-affixes';
 import { compareEquipment } from '../engine/equipment-rules';
 import { AmmoEntry } from '../engine/ammo';
 import { FightTempData } from '../engine/fight-temp';
@@ -7,7 +9,7 @@ import { JobBonusData } from '../engine/job-bonus';
 import { PassiveSkill } from '../engine/passives';
 import { FeatherKind } from '../engine/feathers';
 import { PetCombatEntry } from '../engine/pet-combatant';
-import { FeatherSuitData, GearSetTier } from '../engine/set-bonuses';
+import { DivineSet, FeatherSuitData, GearSetTier } from '../engine/set-bonuses';
 import { MountEntry } from '../engine/mounts';
 import { PetEntry, PetLevelData } from '../engine/pets';
 import { EnchantOption, loadEnchantOptions } from '../engine/item-options';
@@ -128,6 +130,10 @@ export interface Catalog {
   inscriptionOrnaments: ReadonlySet<number>;
   inscriptionGems: InscriptionGem[];
   inscriptionById: Map<number, InscriptionGem>;
+  /** Divine Armament Builds per equipment id (divine-legendary.json). */
+  divineBuilds: Map<number, DivineBuild[]>;
+  /** Divine Traits per affix pool (EquipmentEntry.affixGarage). */
+  divineAffixes: Map<number, StatOption[]>;
   /** Feather (statue jewel) kinds, mounts with their job limits, pets and pet level data. */
   featherKinds: FeatherKind[];
   featherById: Map<number, FeatherKind>;
@@ -140,6 +146,7 @@ export interface Catalog {
   refineSets: GearSetTier[];
   enhanceSets: GearSetTier[];
   enchantSets: GearSetTier[];
+  divineSets: DivineSet[];
   featherSuits: FeatherSuitData;
   attrLimits: AttrLimit[];
   /** Arrows and the skills that consume them; pets as attackers; dynamic-monster content. */
@@ -218,7 +225,7 @@ export class CatalogService {
       Promise.all(STAT_SOURCE_KINDS.map(async (k) => [k.key, await k.options(d)] as const)),
     ]);
     // newer data in a named batch: easier to extend than the positional list above
-    const [ammo, ammoSkills, petCombat, dynamic, passives, jobBonus, fightTemp, procs, deposit, cardLevels, inscriptions, scriptBuffs] = await Promise.all([
+    const [ammo, ammoSkills, petCombat, dynamic, passives, jobBonus, fightTemp, procs, deposit, cardLevels, inscriptions, scriptBuffs, legendary, affixRows, divineSets] = await Promise.all([
       d.load<AmmoEntry[]>('ammo.json'),
       d.load<Record<string, number>>('ammo-skills.json'),
       d.load<{ pets: PetCombatEntry[] }>('pet-combat.json'),
@@ -231,6 +238,9 @@ export class CatalogService {
       d.load<CardLevelData>('card-levels.json'),
       d.load<InscriptionData>('inscriptions.json'),
       d.load<{ buffId: number; attrs: StatBonus[] }[]>('script-buffs.json'),
+      d.load<Record<string, DivineLegendaryEntry>>('divine-legendary.json'),
+      d.load<DivineAffixRow[]>('divine-armament.json'),
+      d.load<DivineSet[]>('divine-sets.json'),
     ]);
     // gear/set buffs whose attrs come from a Lua script (e.g. AllStateTable "All Stats +N" of the refine set)
     const scripted = new Map(scriptBuffs.map((b) => [b.buffId, b.attrs]));
@@ -243,13 +253,15 @@ export class CatalogService {
       featherKinds, mounts, pets, petLevels, featherSuits, attrLimits, ammo,
       inscriptionOrnaments: new Set(inscriptions.ornamentIds), inscriptionGems: inscriptions.gems,
       inscriptionById: new Map(inscriptions.gems.map((g) => [g.id, g])),
+      divineBuilds: new Map(Object.entries(legendary).map(([id, l]) => [+id, l.effects])),
+      divineAffixes: divineAffixPools(affixRows, attrNames),
       ammoSkillIds: new Set(Object.keys(ammoSkills).map(Number)),
       petCombat: new Map(petCombat.pets.map((p) => [p.id, p])),
       dungeons: dynamic.dungeons,
       passives, jobBonus, fightTemp,
       procById: new Map(procs.map((p) => [p.id, p])),
       passiveById: new Map(passives.map((p) => [p.skillId, p])),
-      refineSets: refineSuit.map(toTier), enhanceSets: enhanceSuit.map(toTier), enchantSets: enchantSuit.map(toTier),
+      refineSets: refineSuit.map(toTier), enhanceSets: enhanceSuit.map(toTier), enchantSets: enchantSuit.map(toTier), divineSets,
       featherById: new Map(featherKinds.map((f) => [f.id, f])),
       mountById: new Map(mounts.map((m) => [m.id, m])),
       petById: new Map(pets.map((p) => [p.id, p])),

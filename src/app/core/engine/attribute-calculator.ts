@@ -78,6 +78,15 @@ export function calculateAttributes(s: AttrSheet, jobTables: JobTables, opts: { 
   if (g(Attr.WEAPON_TYPE) === 16) cri *= 2;
   const criRes = Math.max(g(Attr.CRI_RES) * (1 + pct(g(Attr.CRI_RES_PER))) + LUK / 5, 0);
 
+  // regen (AC:2738-2739) and move speed (AC:2754-2763)
+  const hpRegen = Math.max((VIT / 5 + maxHp / 200 + g(75)) * (1 + pct(g(76))), 0);
+  const spRegen = Math.max((INT / 6 + g(77) + maxSp / 100) * (1 + pct(g(78))), 0);
+  let speedPer = g(74);
+  if (g(566)) speedPer = Math.min(speedPer, g(566));
+  if (g(567)) speedPer = Math.max(speedPer, g(567));
+  // shortcut: the job's base move speed (ProfessionTable -> PresentTable) is not in the data; 10000 stands for 100% of it
+  const speed = Math.max((g(73) || 10000) * (1 + pct(speedPer)), 0);
+
   // 2.10 ASPD
   const aspd = attackSpeed(job, g(Attr.WEAPON_TYPE), opts.offhandWeaponType ?? 0, AGI, DEX, s, jobTables);
 
@@ -98,6 +107,10 @@ export function calculateAttributes(s: AttrSheet, jobTables: JobTables, opts: { 
     [Attr.BASE_MATK_FINAL, matkBase], [Attr.WEAPON_MATK_FINAL, matkWeap], [Attr.WEAPON_MATK_PER_FINAL, matkPer],
     [Attr.BASE_DEF_FINAL, defBase], [Attr.BASE_MDEF_FINAL, mdefBase],
     [Attr.DEF_FINAL, defEquip], [Attr.MDEF_FINAL, mdefEquip],
+    [443, g(Attr.DEF_PER) + g(Attr.DEF_BOTH_PER)], [444, g(Attr.MDEF_PER) + g(Attr.DEF_BOTH_PER)],
+    [Attr.IGNORE_DEF_PER, Math.min(g(Attr.IGNORE_DEF_PER), 10000)],
+    [Attr.IGNORE_MDEF_PER, Math.min(g(Attr.IGNORE_MDEF_PER), 10000)],
+    [131, hpRegen], [132, spRegen], [116, speed],
     [Attr.TOTAL_REFINE, g(Attr.REFINE) * Math.max(1 + pct(atkPer), 0.01)],
     [Attr.TOTAL_MREFINE, g(Attr.MREFINE) * matkMul],
     [Attr.MAX_HP_FINAL, maxHp], [Attr.MAX_SP_FINAL, maxSp],

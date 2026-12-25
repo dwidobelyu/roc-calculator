@@ -29,6 +29,20 @@ export class BuildStorageService {
     return { ...base, ...saved, pets, equipment: base.equipment.map((slot, i) => saved.equipment?.[i] ?? slot) };
   }
 
+  /** A build file (as written by Export) saved under its own name; null when the text is not a build. */
+  import(text: string): PlayerBuild | null {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    const b = parsed as PlayerBuild | null;
+    if (typeof b?.name !== 'string' || !b.name.trim() || !Array.isArray(b.equipment) || typeof b.stats !== 'object') return null;
+    this.save(b);
+    return this.get(b.name) ?? null;
+  }
+
   private read(): PlayerBuild[] {
     try {
       const raw = localStorage.getItem(KEY);

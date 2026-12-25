@@ -27,9 +27,9 @@ const fury: FeatherKind = {
 const vigor: FeatherKind = { ...fury, id: 2, name: 'Vigor', type: 'DEF' };
 
 describe('feathers', () => {
-  it('has 5 attack and 5 defense slots; MIX fits both', () => {
-    expect(FEATHER_SLOTS.filter((s) => s.group === 'attack')).toHaveLength(5);
-    expect(FEATHER_SLOTS.filter((s) => s.group === 'defense')).toHaveLength(5);
+  it('has 10 statues of 5 slots (5 attack, 5 defense); MIX fits both', () => {
+    expect(FEATHER_SLOTS.filter((s) => s.group === 'attack')).toHaveLength(25);
+    expect(FEATHER_SLOTS.filter((s) => s.group === 'defense')).toHaveLength(25);
     expect(FEATHER_SLOTS.every((s) => s.accepts.includes('MIX'))).toBe(true);
   });
 
@@ -57,7 +57,7 @@ describe('feathers', () => {
     feathers[1] = { kindId: 1, level: 30 }; // ATK, too high for Lv.99
     const build = { ...emptyBuild(), jobId: 3101, baseLevel: 99, feathers };
     const parts = characterContributions(build, cat);
-    expect(parts.map((p) => p.label)).toEqual(['Mount: Alpaca', 'Attack feather 2: Fury Lv.20']);
+    expect(parts.map((p) => p.label)).toEqual(['Mount: Alpaca', 'Valkyrie - Duel feather 2: Fury Lv.20']);
   });
 });
 
@@ -74,17 +74,17 @@ describe('pets', () => {
     deltas: { 9: Array.from({ length: PET_MAX_LEVEL }, (_, i) => [i === 0 ? 0 : 10, 1]) },
   };
 
-  it('deployed pets add the evolution deployed bonus, assist pets the assist bonus; no star step bonus', () => {
+  it('every pet adds its tier bonus, plus the deployed or the assist bonus; no star step bonus', () => {
     const evo = { ...pet, evolution: [
-      { rank: 0, fightAttrs: [{ attr: 50, value: 20 }], assistAttrs: [{ attr: 47, value: 50 }] },
-      { rank: 1, fightAttrs: [{ attr: 50, value: 40 }], assistAttrs: [{ attr: 47, value: 90 }] },
+      { rank: 0, attrs: [{ attr: 47, value: 10 }], fightAttrs: [{ attr: 50, value: 20 }], assistAttrs: [{ attr: 47, value: 50 }] },
+      { rank: 1, attrs: [{ attr: 421, value: 3 }], fightAttrs: [{ attr: 50, value: 40 }], assistAttrs: [{ attr: 47, value: 90 }] },
     ] };
     const cat = { petById: new Map([[1001, evo]]) } as unknown as Catalog;
     const pick = { petId: 1001, level: 99, evolution: 1 };
     const build = { ...emptyBuild(), pets: { deployed: [pick, null], assist: [null, { ...pick, evolution: 0 }] } };
     expect(petContributions(build, cat)).toEqual([
-      { label: 'Deployed pet 1: Poring evolution 1', attrs: [{ attr: 50, value: 40 }] },
-      { label: 'Assist pet 2: Poring evolution 0', attrs: [{ attr: 47, value: 50 }] },
+      { label: 'Deployed pet 1: Poring evolution 1', attrs: [{ attr: 421, value: 3 }, { attr: 50, value: 40 }] },
+      { label: 'Assist pet 2: Poring evolution 0', attrs: [{ attr: 47, value: 10 }, { attr: 47, value: 50 }] },
     ]);
   });
 
