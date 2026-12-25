@@ -9,7 +9,7 @@ import { applyAttrLimits } from './combatant-factory';
 import { calculateDamage } from './damage/damage-calculator';
 import { globalMultiplier } from './damage/damage-modifiers';
 import { FeatherKind } from './feathers';
-import { FeatherSuitData, GearSetTier, bestTier, featherSetBonuses, gearSetBonuses } from './set-bonuses';
+import { FeatherSuitData, GearSetTier, bestTier, divineSetBonuses, featherSetBonuses, gearSetBonuses } from './set-bonuses';
 
 const unit = (kind: 'player' | 'monster', set: Record<number, number>, extra: Partial<Combatant> = {}): Combatant => {
   const attrs = new AttrSheet();
@@ -28,6 +28,24 @@ describe('gear sets', () => {
     expect(bestTier(tiers, [40, 40, 40, 40, 40])).toBeUndefined();
   });
 
+  it('ranks tiers by id like the game: Syntony XI (10 at +40) beats Syntony X (6 at +50)', () => {
+    const syntony: GearSetTier[] = [
+      { id: 10, name: 'Syntony X', pieces: 6, threshold: 50, attrs: [] },
+      { id: 11, name: 'Syntony XI', pieces: 10, threshold: 40, attrs: [] },
+    ];
+    expect(bestTier(syntony, [50, 50, 50, 50, 50, 50, 40, 40, 40, 40])?.name).toBe('Syntony XI');
+  });
+
+  it('enchant set counts the item enchant level and skips the off-hand', () => {
+    const cat = { refineSets: [], enhanceSets: [], enchantSets: [{ id: 1, name: 'Syntony', pieces: 2, threshold: 40, attrs: [] }], equipBuffAttrs: new Map() } as unknown as Catalog;
+    const wear = (levels: Record<number, number>) => ({
+      ...emptyBuild(),
+      equipment: emptyBuild().equipment.map((s) => (s.slot in levels ? { ...s, equipId: 1, enchantLevel: levels[s.slot] } : s)),
+    });
+    expect(gearSetBonuses(wear({ 1: 40, 3: 41 }), cat)[0].label).toBe('Enchant set: Syntony (2/2 at +40)');
+    expect(gearSetBonuses(wear({ 1: 40, 2: 45 }), cat)).toEqual([]);
+  });
+
   it('refine set ignores Trolley and Battle Bird and labels the pieces met', () => {
     const cat = { refineSets: [{ id: 1, name: 'Refine +10', pieces: 6, threshold: 10, attrs: [] }], enhanceSets: [], enchantSets: [], equipBuffAttrs: new Map() } as unknown as Catalog;
     // Weapon..Boots (5 pieces) + Trolley + Battle Bird at +10
@@ -37,6 +55,19 @@ describe('gear sets', () => {
     });
     expect(gearSetBonuses(wear([1, 2, 3, 4, 5, 12, 14]), cat)).toEqual([]);
     expect(gearSetBonuses(wear([1, 2, 3, 4, 5, 7]), cat)[0].label).toBe('Refine set: Refine +10 (6/6 at +10)');
+  });
+});
+
+describe('divine build sets', () => {
+  const cat = { divineSets: [{ id: 65, name: 'Silver Glory', pieces: [7, 8, 11], count: 3, attrs: [{ attr: 48, value: 1200 }] }] } as unknown as Catalog;
+  const wear = (builds: Record<number, number>) => ({
+    ...emptyBuild(),
+    equipment: emptyBuild().equipment.map((s) => (s.slot in builds ? { ...s, equipId: 1, build: builds[s.slot] } : s)),
+  });
+
+  it('applies a set only when every piece build is picked on worn gear', () => {
+    expect(divineSetBonuses(wear({ 3: 7, 4: 8, 5: 11 }), cat)).toEqual([{ label: 'Build set: Silver Glory (3/3)', attrs: [{ attr: 48, value: 1200 }] }]);
+    expect(divineSetBonuses(wear({ 3: 7, 4: 8 }), cat)).toEqual([]);
   });
 });
 
@@ -62,8 +93,17 @@ describe('feather sets', () => {
     const build = { ...emptyBuild(), baseLevel: 99, feathers };
     // three colour-2 feathers -> "Trio" at the lowest level (5): +10% of the three feathers' attr 421 (50, 70, 90)
     const [set] = featherSetBonuses(build, cat([kind(1, 2), kind(2, 2), kind(3, 2)]));
-    expect(set.label).toBe('Attack feather set: Trio Lv.5');
+    expect(set.label).toBe('Valkyrie - Duel feather set: Trio Lv.5');
     expect(set.attrs).toEqual([{ attr: 421, value: 5 }, { attr: 421, value: 7 }, { attr: 421, value: 9 }]);
+  });
+
+  it('gives every statue its own set: the same trio in Duel and Rune counts twice', () => {
+    const trio = [{ kindId: 1, level: 5 }, { kindId: 2, level: 5 }, { kindId: 3, level: 5 }];
+    const feathers = Array.from({ length: 30 }, () => null) as ({ kindId: number; level: number } | null)[];
+    feathers.splice(0, 3, ...trio); // Duel holes 1-3
+    feathers.splice(10, 3, ...trio); // Rune holes 1-3
+    const sets = featherSetBonuses({ ...emptyBuild(), baseLevel: 99, feathers }, cat([kind(1, 2), kind(2, 2), kind(3, 2)]));
+    expect(sets.map((x) => x.label)).toEqual(['Valkyrie - Duel feather set: Trio Lv.5', 'Valkyrie - Rune feather set: Trio Lv.5']);
   });
 });
 

@@ -18,8 +18,14 @@ export interface EquipSlotState {
   cardLv?: number[];
   /** Inscription gem on a Legendary Ornament accessory (inscriptions.json gem id); null = none. */
   inscription?: number | null;
+  /** Divine Armament Build (DivineBuild.fatherId) the item carries; null = none picked. */
+  build?: number | null;
   /** Rolled value per EquipmentEntry.rolls entry (Divine Armament base attributes). */
   rolls?: number[];
+  /** Divine Traits (dream affixes) on a Divine Armament item: option id `<garage>-<attr>` + rolled value. */
+  affixes?: SourcePick[];
+  /** The item's own "Enchant Lv." (tooltip); the enchant set counts it. Unset = the highest enchant line level. */
+  enchantLevel?: number;
   /** Enchant slots 1 to 3 by position (EnchantOption id + level or value); null = empty slot. */
   enchants?: (SourcePick | null)[];
 }
@@ -52,7 +58,7 @@ export interface PlayerBuild {
   mounted: boolean;
   /** Active mount; null = the job's own mount (e.g. Alpaca for a Priest). */
   mountId: number | null;
-  /** The 10 feather slots (5 attack, 5 defense, see FEATHER_SLOTS); null = empty slot. */
+  /** The feather slots, 5 per Valkyrie statue (see FEATHER_SLOTS); null = empty slot. Older builds may be shorter. */
   feathers: (FeatherPick | null)[];
   /** Deployed and assist pet slots; null = empty. Deployed slot 1 is the pet that attacks ("Your pet"). */
   pets: { deployed: (PetPick | null)[]; assist: (PetPick | null)[] };
@@ -109,7 +115,7 @@ export function emptyBuild(name = 'New build'): PlayerBuild {
     ammoId: null,
     mounted: false,
     mountId: null,
-    feathers: Array.from({ length: 10 }, () => null),
+    feathers: Array.from({ length: 30 }, () => null),
     pets: { deployed: Array.from({ length: DEPLOYED_PET_SLOTS }, () => null), assist: Array.from({ length: ASSIST_PET_SLOTS }, () => null) },
     sources: {},
     extraAttrs: [],

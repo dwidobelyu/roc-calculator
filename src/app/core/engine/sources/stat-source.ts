@@ -14,6 +14,8 @@ export interface StatOption {
   amountLabel: string;
   min: number;
   max: number;
+  /** Options with the same choice name are one select in the editor: picking one replaces the others. */
+  choice?: string;
   resolve(amount: number): StatBonus[];
 }
 

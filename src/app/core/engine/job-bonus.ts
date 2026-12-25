@@ -8,6 +8,15 @@ export interface JobBonusData {
   bonus: Record<string, { jobLevel: number; attrs: StatBonus[] }[]>;
 }
 
+/**
+ * Absolute job level where a job's own levels start: the game shows job level minus this (Gypsy, max 130, shows
+ * Job Lv 1 to 40 on top of 90). It is the job-change level just below the job's max.
+ */
+export function jobLevelOffset(data: JobBonusData, jobId: number): number {
+  const max = data.maxJobLevel[jobId] ?? 0;
+  return data.jobChangeLevel.filter((l) => l < max).at(-1) ?? 0;
+}
+
 /** Job-level bonus stats of a job at a job level (the last row reached). */
 export function jobBonusAttrs(data: JobBonusData, jobId: number, jobLevel: number): StatBonus[] {
   let attrs: StatBonus[] = [];

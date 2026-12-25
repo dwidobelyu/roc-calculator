@@ -31,32 +31,43 @@ export interface FeatherSuitData {
   classes: Record<string, number[]>;
 }
 
+/** A set of Divine Armament Builds (SuitTable, divine-sets.json): active when `count` of its build father ids are picked. */
+export interface DivineSet {
+  id: number;
+  name: string;
+  pieces: number[];
+  count: number;
+  attrs: StatBonus[];
+}
+
 export interface ActiveSet {
   label: string;
   attrs: StatBonus[];
 }
 
 /**
- * Highest tier whose piece count is met (the game lists tiers as Echo I..XII, Syntony I..XV; only the best one is
- * shown active) [inferred: the set check runs on the server].
+ * Highest tier whose piece count is met. Tier ids rise with strength (Echo I..XII, Syntony I..XV) and the game shows
+ * the highest met one: Syntony XI (10 at +40) beats Syntony X (6 at +50) [observed in game; the check runs on the server].
  */
 export function bestTier(tiers: readonly GearSetTier[], levels: readonly number[]): GearSetTier | undefined {
   return [...tiers]
     .filter((t) => levels.filter((lv) => lv >= t.threshold).length >= t.pieces)
-    .sort((a, b) => b.threshold - a.threshold || b.pieces - a.pieces)[0];
+    .sort((a, b) => b.id - a.id)[0];
 }
 
 /** EquipTable positions the refine set counts (SuitPart 0-10 and 15); Trolley (12) and Battle Bird (14) do not count. */
 const REFINE_SET_SLOTS = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15]);
+/** The off-hand's enchant level does not count towards the enchant set (Syntony tooltip note). */
+const OFFHAND_SLOT = 2;
 
 /** Refine, enhance and enchant set bonuses of the equipped gear. */
 export function gearSetBonuses(build: PlayerBuild, cat: Catalog): ActiveSet[] {
   const worn = build.equipment.filter((s) => slotItemId(s.slot, s.equipId) != null);
-  const enchantLevel = (s: (typeof worn)[number]) => Math.max(0, ...countedEnchants(s.enchants).map((e) => e.amount));
+  const enchantLevel = (s: (typeof worn)[number]) => s.enchantLevel ?? Math.max(0, ...countedEnchants(s.enchants).map((e) => e.amount));
   const sets: [string, readonly GearSetTier[], number[]][] = [
     ['Refine set', cat.refineSets, worn.filter((s) => REFINE_SET_SLOTS.has(s.slot)).map((s) => s.refine)],
     ['Enhance set', cat.enhanceSets, worn.map((s) => s.enhance)],
-    ['Enchant set', cat.enchantSets, worn.map(enchantLevel)],
+    ['Enchant set', cat.enchantSets, worn.filter((s) => s.slot !== OFFHAND_SLOT).map(enchantLevel)],
   ];
   return sets.flatMap(([label, tiers, levels]) => {
     const t = bestTier(tiers, levels);
@@ -64,6 +75,16 @@ export function gearSetBonuses(build: PlayerBuild, cat: Catalog): ActiveSet[] {
     const buffAttrs = (t.effects ?? []).flatMap((e) => cat.equipBuffAttrs.get(e.effectId) ?? []);
     const met = levels.filter((lv) => lv >= t.threshold).length;
     return [{ label: `${label}: ${t.name} (${met}/${t.pieces} at +${t.threshold})`, attrs: [...t.attrs, ...buffAttrs] }];
+  });
+}
+
+/** Divine Build sets (e.g. Silver Glory: the Silver Glory build on armor, cloak and boots) of the equipped gear. */
+export function divineSetBonuses(build: PlayerBuild, cat: Catalog): ActiveSet[] {
+  const picked = new Set(build.equipment.filter((s) => s.build != null && slotItemId(s.slot, s.equipId) != null).map((s) => s.build));
+  if (!picked.size) return [];
+  return cat.divineSets.flatMap((set) => {
+    const met = set.pieces.filter((p) => picked.has(p)).length;
+    return met >= set.count ? [{ label: `Build set: ${set.name} (${met}/${set.count})`, attrs: set.attrs }] : [];
   });
 }
 
@@ -75,11 +96,12 @@ export function gearSetBonuses(build: PlayerBuild, cat: Catalog): ActiveSet[] {
 export function featherSetBonuses(build: PlayerBuild, cat: Catalog): ActiveSet[] {
   const out: ActiveSet[] = [];
   const baseLevel = Math.min(build.baseLevel, MAX_BASE_LEVEL);
-  for (const group of ['attack', 'defense'] as const) {
+  for (const statue of new Set(FEATHER_SLOTS.map((s) => s.statue))) {
+    const group = FEATHER_SLOTS.find((s) => s.statue === statue)!.group;
     const placed = FEATHER_SLOTS.flatMap((slot, i) => {
       const pick = build.feathers?.[i];
       const kind = pick ? cat.featherById.get(pick.kindId) : undefined;
-      return slot.group === group && pick && kind && slot.accepts.includes(kind.type) ? [{ kind, level: pick.level }] : [];
+      return slot.statue === statue && pick && kind && slot.accepts.includes(kind.type) ? [{ kind, level: pick.level }] : [];
     });
     if (!placed.length) continue;
     const counts: Record<string, number> = {};
@@ -103,7 +125,7 @@ export function featherSetBonuses(build: PlayerBuild, cat: Catalog): ActiveSet[]
         }
       }
     }
-    out.push({ label: `${group === 'attack' ? 'Attack' : 'Defense'} feather set: ${suit.name} Lv.${level}`, attrs });
+    out.push({ label: `${statue} feather set: ${suit.name} Lv.${level}`, attrs });
   }
   return out;
 }

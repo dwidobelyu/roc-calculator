@@ -4,6 +4,7 @@ import { StatSourceKind } from '../../core/engine/sources/stat-source';
 import { MAX_BASE_LEVEL, maxAffordable, pointsAt, spent } from '../../core/engine/stat-points';
 import { canRide, defaultMount, hasJobMount, mountsForJob } from '../../core/engine/mounts';
 import { ammoFor } from '../../core/engine/ammo';
+import { jobLevelOffset } from '../../core/engine/job-bonus';
 import { FeatherEditor } from './feather-editor';
 import { PetEditor } from './pet-editor';
 import { SkillTreeEditor } from './skill-tree-editor';
@@ -44,6 +45,9 @@ const STAT_KEYS: (keyof BaseStats)[] = ['str', 'agi', 'vit', 'int', 'dex', 'luk'
         </label>
         <button type="button" class="button ghost" [disabled]="!isSaved()" (click)="remove()">Delete saved</button>
       }
+      <button type="button" class="button ghost" (click)="exportBuild()">Export file</button>
+      <button type="button" class="button ghost" (click)="file.click()">Import file</button>
+      <input #file type="file" accept=".json,application/json" hidden (change)="importBuild(file)" />
       <button type="button" class="button ghost" (click)="build.set(emptyBuild())">Reset</button>
     </div>
     <!-- always rendered: every build editor keeps the same rows so two of them can line up -->
@@ -91,8 +95,9 @@ const STAT_KEYS: (keyof BaseStats)[] = ['str', 'agi', 'vit', 'int', 'dex', 'luk'
             </select>
           </label>
         }
-        <app-number-field [label]="'Job level (max ' + maxJobLevel() + ')'" [min]="1" [max]="maxJobLevel()"
-          [value]="build().jobLevel ?? 1" (valueChange)="patch({ jobLevel: $event })" />
+        <app-number-field [label]="'Job level, as the game shows it (max ' + (maxJobLevel() - jobOffset()) + ')'" [min]="1"
+          [max]="maxJobLevel() - jobOffset()" [value]="(build().jobLevel ?? 1) - jobOffset()"
+          (valueChange)="patch({ jobLevel: $event + jobOffset() })" />
         @if (hasMount()) {
           <label class="check">
             <input type="checkbox" [checked]="build().mounted ?? false" (change)="patch({ mounted: $any($event.target).checked })" />
@@ -190,6 +195,8 @@ export class BuildEditor {
   });
   /** Highest job level of the current job (job-bonus.json maxJobLevel). */
   protected readonly maxJobLevel = computed(() => this.catalog().jobBonus.maxJobLevel[this.build().jobId] ?? 50);
+  /** build.jobLevel is absolute (job-bonus.json); the field shows the job's own level like the game. */
+  protected readonly jobOffset = computed(() => jobLevelOffset(this.catalog().jobBonus, this.build().jobId));
   protected readonly jobMount = computed(() => defaultMount(this.catalog().mounts, this.build().jobId));
   /** Only jobs with their own base mount (VehicleTable Type 1) ride; Novice has none. */
   protected readonly hasMount = computed(() => hasJobMount(this.catalog().mounts, this.build().jobId));
@@ -224,7 +231,8 @@ export class BuildEditor {
     const keep = cur != null && this.catalog().mountById.get(cur) && canRide(this.catalog().mountById.get(cur)!, jobId);
     // cap the job level to the new job; passives of another job line stop counting on their own (factory filter)
     const maxJob = this.catalog().jobBonus.maxJobLevel[jobId] ?? 50;
-    this.patch({ jobId, mountId: keep ? cur : null, jobLevel: Math.min(this.build().jobLevel ?? 1, maxJob) });
+    const min = jobLevelOffset(this.catalog().jobBonus, jobId) + 1;
+    this.patch({ jobId, mountId: keep ? cur : null, jobLevel: Math.min(Math.max(this.build().jobLevel ?? 1, min), maxJob) });
   }
 
   protected setStat(k: keyof BaseStats, v: number): void {
@@ -259,6 +267,30 @@ export class BuildEditor {
     if (b) {
       this.build.set(b);
       this.status.set(`Loaded "${b.name}".`);
+    }
+  }
+
+  protected exportBuild(): void {
+    const name = this.build().name.trim() || 'build';
+    const url = URL.createObjectURL(new Blob([JSON.stringify(this.build(), null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${name}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    this.status.set(`Exported "${name}" as ${name}.json.`);
+  }
+
+  protected async importBuild(input: HTMLInputElement): Promise<void> {
+    const f = input.files?.[0];
+    input.value = '';
+    if (!f) return;
+    const b = this.storage.import(await f.text());
+    if (b) {
+      this.build.set(b);
+      this.status.set(`Imported and saved "${b.name}".`);
+    } else {
+      this.status.set(`${f.name} is not a build file.`);
     }
   }
 

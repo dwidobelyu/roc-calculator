@@ -34,6 +34,46 @@ export function cardLevelAttrs(data: CardLevelData, group: string | undefined, l
   return data.groups[group]?.findLast((l) => l.level <= lv)?.attrs ?? [];
 }
 
+/** What each star adds on its own, as the card tooltip's Bonus Stats list it (`levels` holds totals up to a star). */
+export function starSteps<E extends { effectId: number }>(levels: readonly { level: number; attrs: StatBonus[]; effects?: E[] }[]) {
+  return levels.map((l, i) => {
+    const prev = levels[i - 1];
+    const before = (attr: number) => prev?.attrs.find((p) => p.attr === attr)?.value ?? 0;
+    return {
+      star: l.level,
+      attrs: l.attrs.map((a) => ({ attr: a.attr, value: a.value - before(a.attr) })).filter((a) => a.value),
+      effects: (l.effects ?? []).filter((e) => !prev?.effects?.some((p) => p.effectId === e.effectId)),
+    };
+  });
+}
+
+/** The card fields socketedCard reads (CardEntry in catalog.service). */
+export interface SocketableCard {
+  attrs?: StatBonus[];
+  effects?: { effectId: number; desc?: string }[];
+  levels?: { level: number; attrs: StatBonus[]; effects?: { effectId: number; desc?: string }[] }[];
+  levelGroup?: string;
+}
+
+/**
+ * A socketed card as the game counts and shows it (CardEvolutionMgr.GetCardAttr): own attrs + star bonus (stars
+ * 1..star) + level bonus, summed per attribute, and its effects plus those its star adds. Star and level count only
+ * for awakened "+" cards.
+ */
+export function socketedCard(data: CardLevelData, card: SocketableCard, star: number, level: number) {
+  const awakened = canLevelCard(card);
+  const s = awakened ? star : 0;
+  const starRow = s ? card.levels?.findLast((l) => l.level <= s) : undefined;
+  const sum = new Map<number, number>();
+  for (const a of [...(card.attrs ?? []), ...(starRow?.attrs ?? []), ...(awakened ? cardLevelAttrs(data, card.levelGroup, level, s) : [])]) {
+    sum.set(a.attr, (sum.get(a.attr) ?? 0) + a.value);
+  }
+  return {
+    attrs: [...sum].map(([attr, value]): StatBonus => ({ attr, value })),
+    effects: [...(card.effects ?? []), ...(starRow?.effects ?? [])],
+  };
+}
+
 /** inscriptions.json: Legendary Ornament accessories that take one Inscription gem, and the gems. */
 export interface InscriptionGem {
   id: number;

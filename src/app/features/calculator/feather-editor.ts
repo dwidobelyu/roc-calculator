@@ -6,19 +6,19 @@ import { AttrList } from '../../shared/components/attr-list';
 import { SectionPanel } from '../../shared/components/section-panel';
 
 /**
- * The 10 feather slots: 5 attack (ATK or MIX feathers) and 5 defense (DEF or MIX). Each slot picks a feather and
- * its level from the game data; the level list stops at what the base level allows.
+ * The feather slots, 5 per Valkyrie statue: attack statues take ATK or MIX feathers, defense statues DEF or MIX.
+ * Each slot picks a feather and its level from the game data; the level list stops at what the base level allows.
  */
 @Component({
   selector: 'app-feather-editor',
   imports: [AttrList, SectionPanel],
   template: `
-    <app-section-panel title="Feathers" [badge]="filled() ? filled() + '/10' : ''"
-      hint="5 attack feathers (ATK or MIX) and 5 defense feathers (DEF or MIX). Pick the feather, then its level.">
-      @for (group of groups; track group.key) {
+    <app-section-panel title="Feathers" [badge]="filled() ? filled() + '/' + total : ''"
+      hint="5 feathers per Valkyrie statue: attack statues take ATK or MIX, defense statues DEF or MIX. Each statue forms its own feather set. Pick the feather, then its level.">
+      @for (statue of statues; track statue) {
         <fieldset class="slot">
-          <legend>{{ group.label }}</legend>
-          @for (row of rowsOf(group.key); track row.index) {
+          <legend>{{ statue }}</legend>
+          @for (row of rowsOf(statue); track row.index) {
             <div class="feather-row">
               <label class="field">
                 <span class="field-label">{{ row.label }}</span>
@@ -56,10 +56,8 @@ export class FeatherEditor {
   readonly baseLevel = input.required<number>();
   readonly feathers = model.required<(FeatherPick | null)[]>();
 
-  protected readonly groups = [
-    { key: 'attack', label: 'Attack feathers' },
-    { key: 'defense', label: 'Defense feathers' },
-  ] as const;
+  protected readonly statues = [...new Set(FEATHER_SLOTS.map((s) => s.statue))];
+  protected readonly total = FEATHER_SLOTS.length;
 
   private readonly rows = computed(() => {
     const cat = this.catalog();
@@ -70,8 +68,8 @@ export class FeatherEditor {
       const level = pick && kind ? featherLevel(pick.level, kind, this.baseLevel()) : 0;
       return {
         index,
-        group: slot.group,
-        label: slot.label,
+        statue: slot.statue,
+        label: `Feather ${(index % 5) + 1}`,
         options: cat.featherKinds.filter((k) => slot.accepts.includes(k.type)),
         kind,
         level,
@@ -84,8 +82,8 @@ export class FeatherEditor {
 
   protected readonly filled = computed(() => this.rows().filter((r) => r.kind).length);
 
-  protected rowsOf(group: 'attack' | 'defense') {
-    return this.rows().filter((r) => r.group === group);
+  protected rowsOf(statue: string) {
+    return this.rows().filter((r) => r.statue === statue);
   }
 
   protected pick(index: number, kindId: number): void {

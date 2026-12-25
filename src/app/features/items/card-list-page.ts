@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { cardLevelAttrs, cardMaxLevel, starSteps } from '../../core/engine/item-upgrades';
 import { Catalog, CardEntry, CatalogService } from '../../core/services/catalog.service';
 import { AttrList } from '../../shared/components/attr-list';
 import { EffectDetail } from '../../shared/components/effect-detail';
@@ -15,7 +16,7 @@ const PAGE = 50;
   template: `
     <h2>Cards</h2>
     <p class="muted">
-      Every card in the in-game Card Handbook. Attributes and effects are what the card gives in an equipment slot; the
+      Every card in the in-game Card Handbook and its awakened "+" version. Attributes and effects are what the card gives in an equipment slot; the
       deposit bonus is what it gives once stored in the card album.
     </p>
     @if (catalogService.current(); as cat) {
@@ -95,19 +96,32 @@ const PAGE = 50;
                       </dl>
                       @if (c.levels?.length) {
                         <table class="small">
-                          <caption class="muted">Star bonuses on top of the card (attributes are totals up to that star)</caption>
-                          <thead><tr><th scope="col">Star</th><th scope="col">Attributes</th><th scope="col">Effects</th></tr></thead>
+                          <caption class="muted">
+                            Bonus Stats: what each star adds, as the game tooltip lists them. Level Stats: the card level
+                            bonus at the highest level that star allows.
+                          </caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">Star</th><th scope="col">Bonus Stats (this star)</th><th scope="col">Effects</th>
+                              <th scope="col">Level Stats</th>
+                            </tr>
+                          </thead>
                           <tbody>
-                            @for (l of c.levels; track l.level) {
+                            @for (l of starSteps(c); track l.star) {
                               <tr>
-                                <td class="num">{{ l.level }}</td>
+                                <td class="num">{{ l.star }}</td>
                                 <td><app-attr-list [attrs]="l.attrs" [names]="cat.attrNames" empty="None" /></td>
                                 <td>
-                                  @for (e of l.effects ?? []; track $index) {
+                                  @for (e of l.effects; track $index) {
                                     <app-effect-detail [cat]="cat" [effectId]="e.effectId" [desc]="e.desc" [script]="e.script" />
                                   } @empty {
                                     <span class="muted">None</span>
                                   }
+                                </td>
+                                <td>
+                                  @let maxLv = cardMaxLevel(cat.cardLevels, l.star);
+                                  <span class="muted">Card Level {{ maxLv }}</span>
+                                  <app-attr-list [attrs]="cardLevelAttrs(cat.cardLevels, c.levelGroup, maxLv, l.star)" [names]="cat.attrNames" empty="None" />
                                 </td>
                               </tr>
                             }
@@ -165,6 +179,13 @@ export class CardListPage {
   protected deposit(cat: Catalog, c: CardEntry) {
     const d = cat.cardDeposit.get(c.id) ?? (c.baseCardId != null ? cat.cardDeposit.get(c.baseCardId) : undefined);
     return d?.length ? d : null;
+  }
+
+  protected readonly cardMaxLevel = cardMaxLevel;
+  protected readonly cardLevelAttrs = cardLevelAttrs;
+
+  protected starSteps(c: CardEntry) {
+    return starSteps(c.levels ?? []);
   }
 
   protected cardName(cat: Catalog, id: number): string {

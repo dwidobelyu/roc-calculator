@@ -27,9 +27,9 @@ const fury: FeatherKind = {
 const vigor: FeatherKind = { ...fury, id: 2, name: 'Vigor', type: 'DEF' };
 
 describe('feathers', () => {
-  it('has 5 attack and 5 defense slots; MIX fits both', () => {
-    expect(FEATHER_SLOTS.filter((s) => s.group === 'attack')).toHaveLength(5);
-    expect(FEATHER_SLOTS.filter((s) => s.group === 'defense')).toHaveLength(5);
+  it('has 6 statues of 5 slots (3 attack, 3 defense); MIX fits both', () => {
+    expect(FEATHER_SLOTS.filter((s) => s.group === 'attack')).toHaveLength(15);
+    expect(FEATHER_SLOTS.filter((s) => s.group === 'defense')).toHaveLength(15);
     expect(FEATHER_SLOTS.every((s) => s.accepts.includes('MIX'))).toBe(true);
   });
 
@@ -57,7 +57,7 @@ describe('feathers', () => {
     feathers[1] = { kindId: 1, level: 30 }; // ATK, too high for Lv.99
     const build = { ...emptyBuild(), jobId: 3101, baseLevel: 99, feathers };
     const parts = characterContributions(build, cat);
-    expect(parts.map((p) => p.label)).toEqual(['Mount: Alpaca', 'Attack feather 2: Fury Lv.20']);
+    expect(parts.map((p) => p.label)).toEqual(['Mount: Alpaca', 'Valkyrie - Duel feather 2: Fury Lv.20']);
   });
 });
 

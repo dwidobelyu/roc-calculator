@@ -7,8 +7,10 @@ import { AttrSheet } from './attr-sheet';
 import { calculateAttributes } from './attribute-calculator';
 import { BOSS_RANKS } from './combat-tables';
 import { canEquip, jobLineIds, slotAvailable } from './equipment-rules';
+import { buildAttrs } from './divine-build';
+import { StatReader, entryEffectAttrs } from './entry-effects';
 import { MAX_ENCHANT_LINES, countedEnchants, enchantOptionsFor } from './item-options';
-import { canLevelCard, cardLevelAttrs, slotItemId } from './item-upgrades';
+import { canLevelCard, slotItemId, socketedCard } from './item-upgrades';
 import { ammoFor } from './ammo';
 import { DynamicMonsterInput, dynamicMonsterStats } from './dynamic-monster';
 import { petAttrs, petRawSheet } from './pet-combatant';
@@ -19,7 +21,7 @@ import { ActiveEffect, fightTempFrom } from './fight-temp';
 import { STAT_SOURCE_KINDS } from './sources/kinds';
 import { StatOption } from './sources/stat-source';
 import { MAX_BASE_LEVEL } from './stat-points';
-import { featherSetBonuses, gearSetBonuses } from './set-bonuses';
+import { divineSetBonuses, featherSetBonuses, gearSetBonuses } from './set-bonuses';
 import { FEATHER_SLOTS, featherAttrs, featherLevel } from './feathers';
 import { canRide, defaultMount, hasJobMount } from './mounts';
 import { petEvolutionAttrs } from './pets';
@@ -50,6 +52,10 @@ export function equipmentContributions(build: PlayerBuild, cat: Catalog): Source
     if (s.refine && eq.refineGroup != null) {
       out.push({ label: `${eq.name} refine +${s.refine}`, attrs: levelAttrs(cat.refineByGroup.get(eq.refineGroup), s.refine) });
     }
+    const divineBuild = s.build != null ? cat.divineBuilds.get(eq.id)?.find((b) => b.fatherId === s.build) : undefined;
+    if (divineBuild) {
+      out.push({ label: `${eq.name} build: ${divineBuild.prefix ?? divineBuild.name}`, attrs: buildAttrs(divineBuild, s.refine) });
+    }
     // shortcut: the game caps enhance at min(slot max, player level) (EquipStrengthenmoreMgr); capped at Lv.99 here, not the build's level
     const enhance = Math.min(s.enhance, MAX_BASE_LEVEL);
     if (enhance) {
@@ -63,16 +69,13 @@ export function equipmentContributions(build: PlayerBuild, cat: Catalog): Source
       const awakened = canLevelCard(card);
       const star = awakened ? s.cardLevels?.[hole] ?? 0 : 0;
       const lv = awakened ? s.cardLv?.[hole] ?? 0 : 0;
+      const socketed = socketedCard(cat.cardLevels, card, star, lv);
       out.push({
         label: card.name + (star ? ` star ${star}` : '') + (lv ? ` Lv.${lv}` : ''),
-        attrs: [
-          ...(card.attrs ?? []),
-          ...(star ? levelAttrs(card.levels, star) : []),
-          ...cardLevelAttrs(cat.cardLevels, card.levelGroup, lv, star),
-          ...(card.effects ?? []).flatMap((e) => cat.equipBuffAttrs.get(e.effectId) ?? []),
-        ],
+        attrs: [...socketed.attrs, ...socketed.effects.flatMap((e) => cat.equipBuffAttrs.get(e.effectId) ?? [])],
       });
     });
+    if (s.affixes?.length) out.push(...picksOf(`${eq.name} trait`, s.affixes, cat.divineAffixes.get(eq.affixGarage ?? 0) ?? [], eq.maxAffixes ?? 0));
     out.push(...picksOf(`${eq.name} enchant`, countedEnchants(s.enchants), enchantOptionsFor(cat.enchantOptions, eq, line), MAX_ENCHANT_LINES));
     const gem = s.inscription != null && cat.inscriptionOrnaments.has(eq.id) ? cat.inscriptionById.get(s.inscription) : undefined;
     if (gem) out.push({ label: `${eq.name} inscription: ${gem.name}`, attrs: gem.attrs });
@@ -89,7 +92,19 @@ function picksOf(label: string, picks: SourcePick[] | undefined, valid: StatOpti
   });
 }
 
-/** Active mount (job default when none is chosen), the 10 feathers and the active pet's owner bonus. */
+/** Worn items' scripted entries (refine steps, stat-dependent bonuses); `stat` reads the wearer's final attributes. */
+export function entryEffectContributions(build: PlayerBuild, cat: Catalog, stat: StatReader): SourceContribution[] {
+  const line = jobLineIds(cat.jobs, build.jobId);
+  return build.equipment.flatMap((s) => {
+    const itemId = slotItemId(s.slot, s.equipId);
+    const eq = itemId != null ? cat.equipById.get(itemId) : undefined;
+    if (!eq?.entryEffects || !canEquip(eq, line) || !slotAvailable(eq.slot, cat.jobs, build.jobId)) return [];
+    const attrs = eq.entryEffects.flatMap((e) => entryEffectAttrs(e, s.refine ?? 0, stat));
+    return attrs.length ? [{ label: `${eq.name} effects`, attrs }] : [];
+  });
+}
+
+/** Active mount (job default when none is chosen), the statue feathers and the active pet's owner bonus. */
 export function characterContributions(build: PlayerBuild, cat: Catalog): SourceContribution[] {
   const out: SourceContribution[] = [];
   // only jobs with their own base mount ride one (Novice has none)
@@ -177,36 +192,44 @@ export function sourceContributions(build: PlayerBuild, cat: Catalog): SourceCon
 export function playerCombatant(
   build: PlayerBuild, cat: Catalog, extra: SourceContribution[] = [],
 ): { combatant: Combatant; contributions: SourceContribution[] } {
-  const s = new AttrSheet();
   const job = cat.jobs.find((j) => j.id === build.jobId);
   const line = jobLineIds(cat.jobs, build.jobId);
   const weaponSlot = build.equipment.find((e) => e.slot === 1 && e.equipId != null);
   const weapon = weaponSlot ? cat.equipById.get(weaponSlot.equipId!) : undefined;
   const weaponType = (weapon && canEquip(weapon, line) && weapon.weaponType) || 0;
 
-  s.set(Attr.JOB, build.jobId);
-  s.set(Attr.BASE_LV, Math.min(build.baseLevel, MAX_BASE_LEVEL));
-  s.set(Attr.WEAPON_TYPE, weaponType);
-  s.set(Attr.BASE_ASPD, [4000, 4101, 4102, 4103, 4201, 4202, 4203].includes(build.jobId) ? 146 : 156);
-  s.set(Attr.STR, build.stats.str);
-  s.set(Attr.AGI, build.stats.agi);
-  s.set(Attr.VIT, build.stats.vit);
-  s.set(Attr.INT, build.stats.int);
-  s.set(Attr.DEX, build.stats.dex);
-  s.set(Attr.LUK, build.stats.luk);
-
   const contributions = [
-    ...equipmentContributions(build, cat), ...gearSetBonuses(build, cat), ...characterContributions(build, cat),
+    ...equipmentContributions(build, cat), ...gearSetBonuses(build, cat), ...divineSetBonuses(build, cat), ...characterContributions(build, cat),
     ...featherSetBonuses(build, cat), ...sourceContributions(build, cat), ...extra,
   ];
   const ammo = build.ammoId != null ? ammoFor(weaponType, cat.ammo).find((a) => a.id === build.ammoId) : undefined;
   if (ammo) contributions.push({ label: `Arrow: ${ammo.name}`, attrs: ammo.attrs });
-  for (const c of contributions) s.addAll(c.attrs);
   const offhandSlot = build.equipment.find((e) => e.slot === 2 && e.equipId != null);
   const offhand = offhandSlot ? cat.equipById.get(offhandSlot.equipId!) : undefined;
-  applyAttrLimits(s, cat.attrLimits);
-  calculateAttributes(s, cat.jobTables, { offhandWeaponType: (offhand && canEquip(offhand, line) && offhand.weaponType) || 0 });
-  applyAttrLimits(s, cat.attrLimits);
+  const sheetOf = (all: SourceContribution[]) => {
+    const s = new AttrSheet();
+    s.set(Attr.JOB, build.jobId);
+    s.set(Attr.BASE_LV, Math.min(build.baseLevel, MAX_BASE_LEVEL));
+    s.set(Attr.WEAPON_TYPE, weaponType);
+    s.set(Attr.BASE_ASPD, [4000, 4101, 4102, 4103, 4201, 4202, 4203].includes(build.jobId) ? 146 : 156);
+    s.set(Attr.STR, build.stats.str);
+    s.set(Attr.AGI, build.stats.agi);
+    s.set(Attr.VIT, build.stats.vit);
+    s.set(Attr.INT, build.stats.int);
+    s.set(Attr.DEX, build.stats.dex);
+    s.set(Attr.LUK, build.stats.luk);
+    for (const c of all) s.addAll(c.attrs);
+    applyAttrLimits(s, cat.attrLimits);
+    calculateAttributes(s, cat.jobTables, { offhandWeaponType: (offhand && canEquip(offhand, line) && offhand.weaponType) || 0 });
+    applyAttrLimits(s, cat.attrLimits);
+    return s;
+  };
+  // scripted entries read final stats, so they are resolved on a first pass and the sheet is rebuilt with them
+  // shortcut: one re-pass; an entry whose bonus moves the stat another entry reads is not iterated to a fixed point
+  const first = sheetOf(contributions);
+  const entries = entryEffectContributions(build, cat, (a) => first.get(a));
+  contributions.push(...entries);
+  const s = entries.length ? sheetOf(contributions) : first;
 
   return {
     combatant: {
