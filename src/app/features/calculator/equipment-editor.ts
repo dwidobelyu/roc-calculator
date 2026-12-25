@@ -240,7 +240,7 @@ export class EquipmentEditor {
         usable: !equip || canEquip(equip, this.line()),
         enhanceMax: Math.min(cat.enhanceBySlot.get(state.slot)?.at(-1)?.level ?? 0, MAX_BASE_LEVEL),
         holes: Array.from({ length: equip?.holeNum ?? 0 }, (_, h) => h),
-        enchantOptions: equip ? enchantOptionsFor(cat.enchantOptions, equip, this.line()) : [],
+        enchantOptions: equip ? enchantOptionsFor(cat.enchantOptions, equip) : [],
         attrs: equipmentContributions(one, cat).flatMap((c) => c.attrs),
       };
     });

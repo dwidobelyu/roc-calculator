@@ -27,9 +27,9 @@ const fury: FeatherKind = {
 const vigor: FeatherKind = { ...fury, id: 2, name: 'Vigor', type: 'DEF' };
 
 describe('feathers', () => {
-  it('has 6 statues of 5 slots (3 attack, 3 defense); MIX fits both', () => {
-    expect(FEATHER_SLOTS.filter((s) => s.group === 'attack')).toHaveLength(15);
-    expect(FEATHER_SLOTS.filter((s) => s.group === 'defense')).toHaveLength(15);
+  it('has 10 statues of 5 slots (5 attack, 5 defense); MIX fits both', () => {
+    expect(FEATHER_SLOTS.filter((s) => s.group === 'attack')).toHaveLength(25);
+    expect(FEATHER_SLOTS.filter((s) => s.group === 'defense')).toHaveLength(25);
     expect(FEATHER_SLOTS.every((s) => s.accepts.includes('MIX'))).toBe(true);
   });
 

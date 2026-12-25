@@ -1,3 +1,4 @@
+import { FEATHER_SLOTS } from '../engine/feathers';
 import { StatBonus } from './master-data.models';
 
 /** One row picked in a stat-source panel: an option id plus the level or rolled value the user set. */
@@ -115,7 +116,7 @@ export function emptyBuild(name = 'New build'): PlayerBuild {
     ammoId: null,
     mounted: false,
     mountId: null,
-    feathers: Array.from({ length: 30 }, () => null),
+    feathers: Array.from({ length: FEATHER_SLOTS.length }, () => null),
     pets: { deployed: Array.from({ length: DEPLOYED_PET_SLOTS }, () => null), assist: Array.from({ length: ASSIST_PET_SLOTS }, () => null) },
     sources: {},
     extraAttrs: [],

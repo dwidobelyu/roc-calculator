@@ -1,4 +1,4 @@
-import { PlayerBuild } from '../models/build.models';
+import { FeatherPick, PlayerBuild } from '../models/build.models';
 import { StatBonus } from '../models/master-data.models';
 import type { Catalog } from '../services/catalog.service';
 import { FEATHER_SLOTS, featherLevel } from './feathers';
@@ -94,39 +94,48 @@ export function divineSetBonuses(build: PlayerBuild, cat: Catalog): ActiveSet[] 
  * attrs in that attribute class by value/10000.
  */
 export function featherSetBonuses(build: PlayerBuild, cat: Catalog): ActiveSet[] {
-  const out: ActiveSet[] = [];
   const baseLevel = Math.min(build.baseLevel, MAX_BASE_LEVEL);
-  for (const statue of new Set(FEATHER_SLOTS.map((s) => s.statue))) {
-    const group = FEATHER_SLOTS.find((s) => s.statue === statue)!.group;
-    const placed = FEATHER_SLOTS.flatMap((slot, i) => {
-      const pick = build.feathers?.[i];
-      const kind = pick ? cat.featherById.get(pick.kindId) : undefined;
-      return slot.statue === statue && pick && kind && slot.accepts.includes(kind.type) ? [{ kind, level: pick.level }] : [];
-    });
-    if (!placed.length) continue;
-    const counts: Record<string, number> = {};
-    for (const p of placed) counts[p.kind.color] = (counts[p.kind.color] ?? 0) + 1;
-    const level = Math.min(...placed.map((p) => featherLevel(p.level, p.kind, baseLevel)));
-    const suit = cat.featherSuits.suits
-      .filter((s) => Object.entries(s.colors).every(([c, n]) => (counts[c] ?? 0) >= n))
-      .sort((a, b) => b.hole - a.hole)[0];
-    const row = suit?.levels.find((l) => l.level === level);
-    if (!suit || !row) continue;
-    const attrs: StatBonus[] = [];
-    for (const [type, id, value] of group === 'attack' ? row.attack : row.defense) {
-      if (type === 0) attrs.push({ attr: id, value });
-      if (type === 5) {
-        // boost the group's own feather attrs that fall in the class
-        const inClass = new Set(cat.featherSuits.classes[id] ?? []);
-        for (const p of placed) {
-          for (const a of p.kind.levels.find((l) => l.level === featherLevel(p.level, p.kind, baseLevel))?.attrs ?? []) {
-            if (inClass.has(a.attr)) attrs.push({ attr: a.attr, value: Math.floor((a.value * value) / 10000) });
-          }
-        }
-      }
+  return [...new Set(FEATHER_SLOTS.map((s) => s.statue))]
+    .flatMap((statue) => featherStatueSet(statue, build.feathers ?? [], baseLevel, cat) ?? []);
+}
+
+/**
+ * One statue's feather set: the set level is the LOWEST counted feather level of the statue, so evenly levelled
+ * feathers beat one high feather among low ones.  is the game's "Set Stat" part; the rest boosts the feathers
+ * (the game's "Feather Bonuses Overview" is feathers + boost). Undefined when no set is met.
+ */
+export function featherStatueSet(statue: string, feathers: readonly (FeatherPick | null)[], baseLevel: number, cat: Catalog): (ActiveSet & { flat: StatBonus[] }) | undefined {
+  const group = FEATHER_SLOTS.find((s) => s.statue === statue)!.group;
+  const placed = FEATHER_SLOTS.flatMap((slot, i) => {
+    const pick = feathers[i];
+    const kind = pick ? cat.featherById.get(pick.kindId) : undefined;
+    return slot.statue === statue && pick && kind && slot.accepts.includes(kind.type) ? [{ kind, level: pick.level }] : [];
+  });
+  if (!placed.length) return undefined;
+  const counts: Record<string, number> = {};
+  for (const p of placed) counts[p.kind.color] = (counts[p.kind.color] ?? 0) + 1;
+  const level = Math.min(...placed.map((p) => featherLevel(p.level, p.kind, baseLevel)));
+  const suit = cat.featherSuits.suits
+    .filter((s) => Object.entries(s.colors).every(([c, n]) => (counts[c] ?? 0) >= n))
+    .sort((a, b) => b.hole - a.hole)[0];
+  const row = suit?.levels.find((l) => l.level === level);
+  if (!suit || !row) return undefined;
+  // the statue's feather attrs summed per attr: the game floors each class boost once on these sums
+  const summed = new Map<number, number>();
+  for (const p of placed) {
+    for (const a of p.kind.levels.find((l) => l.level === featherLevel(p.level, p.kind, baseLevel))?.attrs ?? []) {
+      summed.set(a.attr, (summed.get(a.attr) ?? 0) + a.value);
     }
-    out.push({ label: `${statue} feather set: ${suit.name} Lv.${level}`, attrs });
   }
-  return out;
+  const flat: StatBonus[] = [];
+  const boost: StatBonus[] = [];
+  for (const [type, id, value] of group === 'attack' ? row.attack : row.defense) {
+    if (type === 0) flat.push({ attr: id, value });
+    if (type === 5) {
+      const inClass = new Set(cat.featherSuits.classes[id] ?? []);
+      for (const [attr, sum] of summed) if (inClass.has(attr)) boost.push({ attr, value: Math.floor((sum * value) / 10000) });
+    }
+  }
+  return { label: `${statue} feather set: ${suit.name} Lv.${level}`, attrs: [...flat, ...boost], flat };
 }
 

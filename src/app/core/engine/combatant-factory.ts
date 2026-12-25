@@ -1,5 +1,5 @@
 import { Attr } from '../models/attr';
-import { PlayerBuild, SourcePick } from '../models/build.models';
+import { EquipSlotState, PlayerBuild, SourcePick } from '../models/build.models';
 import { Combatant } from '../models/combat.models';
 import { LeveledBonus, MonsterEntry, StatBonus } from '../models/master-data.models';
 import { Catalog } from '../services/catalog.service';
@@ -7,7 +7,7 @@ import { AttrSheet } from './attr-sheet';
 import { calculateAttributes } from './attribute-calculator';
 import { BOSS_RANKS } from './combat-tables';
 import { canEquip, jobLineIds, slotAvailable } from './equipment-rules';
-import { buildAttrs } from './divine-build';
+import { DivineBuild, buildAttrs } from './divine-build';
 import { StatReader, entryEffectAttrs } from './entry-effects';
 import { MAX_ENCHANT_LINES, countedEnchants, enchantOptionsFor } from './item-options';
 import { REFINE_TOTAL_SLOTS, canLevelCard, inscriptionAttrs, slotItemId, socketedCard } from './item-upgrades';
@@ -55,7 +55,7 @@ export function equipmentContributions(build: PlayerBuild, cat: Catalog): Source
     if (s.refine && eq.refineGroup != null) {
       out.push({ label: `${eq.name} refine +${s.refine}`, attrs: levelAttrs(cat.refineByGroup.get(eq.refineGroup), s.refine) });
     }
-    const divineBuild = s.build != null ? cat.divineBuilds.get(eq.id)?.find((b) => b.fatherId === s.build) : undefined;
+    const divineBuild = pickedDivineBuild(s, eq.id, cat);
     if (divineBuild) {
       out.push({ label: `${eq.name} build: ${divineBuild.prefix ?? divineBuild.name}`, attrs: buildAttrs(divineBuild, s.refine) });
     }
@@ -79,7 +79,7 @@ export function equipmentContributions(build: PlayerBuild, cat: Catalog): Source
       });
     });
     if (s.affixes?.length) out.push(...picksOf(`${eq.name} trait`, s.affixes, cat.divineAffixes.get(eq.affixGarage ?? 0) ?? [], eq.maxAffixes ?? 0));
-    out.push(...picksOf(`${eq.name} enchant`, countedEnchants(s.enchants), enchantOptionsFor(cat.enchantOptions, eq, line), MAX_ENCHANT_LINES));
+    out.push(...picksOf(`${eq.name} enchant`, countedEnchants(s.enchants), enchantOptionsFor(cat.enchantOptions, eq), MAX_ENCHANT_LINES));
     const gem = s.inscription != null && cat.inscriptionOrnaments.has(eq.id) ? cat.inscriptionById.get(s.inscription) : undefined;
     if (gem) out.push({ label: `${eq.name} inscription: ${gem.name}`, attrs: inscriptionAttrs(gem, totalRefine) });
   }
@@ -95,14 +95,21 @@ function picksOf(label: string, picks: SourcePick[] | undefined, valid: StatOpti
   });
 }
 
-/** Worn items' scripted entries (refine steps, stat-dependent bonuses); `stat` reads the wearer's final attributes. */
+/** The Divine Build the slot carries, when its item has it. */
+function pickedDivineBuild(s: EquipSlotState, equipId: number, cat: Catalog): DivineBuild | undefined {
+  return s.build != null ? cat.divineBuilds.get(equipId)?.find((b) => b.fatherId === s.build) : undefined;
+}
+
+/** Worn items' scripted entries and those of their Divine Build (refine steps, stat-dependent bonuses); `stat` reads the wearer's final attributes. */
 export function entryEffectContributions(build: PlayerBuild, cat: Catalog, stat: StatReader): SourceContribution[] {
   const line = jobLineIds(cat.jobs, build.jobId);
   return build.equipment.flatMap((s) => {
     const itemId = slotItemId(s.slot, s.equipId);
     const eq = itemId != null ? cat.equipById.get(itemId) : undefined;
-    if (!eq?.entryEffects || !canEquip(eq, line) || !slotAvailable(eq.slot, cat.jobs, build.jobId)) return [];
-    const attrs = eq.entryEffects.flatMap((e) => entryEffectAttrs(e, s.refine ?? 0, stat));
+    if (!eq || !canEquip(eq, line) || !slotAvailable(eq.slot, cat.jobs, build.jobId)) return [];
+    const divineBuild = pickedDivineBuild(s, eq.id, cat);
+    const effects = [...(eq.entryEffects ?? []), ...(divineBuild?.entryEffects ?? [])];
+    const attrs = effects.flatMap((e) => entryEffectAttrs(e, s.refine ?? 0, stat));
     return attrs.length ? [{ label: `${eq.name} effects`, attrs }] : [];
   });
 }

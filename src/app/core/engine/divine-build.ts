@@ -1,4 +1,4 @@
-import { StatBonus } from '../models/master-data.models';
+import { EquipmentEntry, StatBonus } from '../models/master-data.models';
 import { AttrNames } from '../services/attr-names';
 
 /**
@@ -12,8 +12,10 @@ export interface DivineBuild {
   attrs: StatBonus[];
   /** attr + value once the item's refine reaches `refine` ("Refine +6: PATK +18%"). */
   refineAttrs: (StatBonus & { refine: number })[];
-  /** Effects the calculator cannot count (procs, skill triggers); shown as text only. */
+  /** Scripted entries (procs, skill triggers, stat-dependent bonuses); shown as text. */
   scripted: number;
+  /** The scripted entries as buff script + params; entryEffectAttrs counts the scripts it ports (e.g. MaxAttrPerAdd). */
+  entryEffects?: EquipmentEntry['entryEffects'];
   /** Tooltip lines (AttributeText); null = the next entry of `attrs`, formatted like the game's attr line. */
   text?: (string | null)[];
 }

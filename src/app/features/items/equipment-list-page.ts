@@ -126,7 +126,7 @@ const PAGE = 50;
                         <dt>Enhance</dt>
                         <dd>{{ d.enhanceLevels ? d.enhanceLevels + ' levels (bonus by slot)' : 'None' }}</dd>
                         <dt>Enchant</dt>
-                        <dd>{{ d.enchantLines ? 'Up to ' + MAX_ENCHANT_LINES + ' lines from ' + d.enchantLines + ' possible lines' + (jobId() ? ' for this job' : ' (all jobs)') : 'None' }}</dd>
+                        <dd>{{ d.enchantLines ? 'Up to ' + MAX_ENCHANT_LINES + ' lines from ' + d.enchantLines + ' possible lines' : 'None' }}</dd>
                         @if (e.season) {
                           <dt>Divine Armament</dt>
                           <dd>Season {{ e.season }} {{ e.seasonName }}, tier {{ e.tier }}, gear level {{ e.gearLevel ?? e.level }}</dd>
@@ -239,7 +239,7 @@ export class EquipmentListPage {
       cardCount: cat.cards.filter((c) => c.slots.includes(e.slot)).length,
       refineLevels: e.refineGroup != null ? cat.refineByGroup.get(e.refineGroup)?.length ?? 0 : 0,
       enhanceLevels: Math.min(cat.enhanceBySlot.get(e.slot)?.length ?? 0, MAX_BASE_LEVEL),
-      enchantLines: enchantOptionsFor(cat.enchantOptions, e, this.line()).length,
+      enchantLines: enchantOptionsFor(cat.enchantOptions, e).length,
       inscription: cat.inscriptionOrnaments.has(e.id),
     };
   }

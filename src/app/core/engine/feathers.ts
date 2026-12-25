@@ -23,13 +23,16 @@ export interface FeatherSlotDef {
 }
 
 /**
- * The open Valkyrie statues (StatueTable StatueIsOpen = 1) in FeatherSortId order, 5 holes each. StatueType 1
- * takes ATK/MIX feathers (JewelRequirement [1,3]), type 2 DEF/MIX. Every statue's feathers count (FightPointMgr
- * sums JewelsID over all statues), so slots 0-9 stay the old Duel + Wisdom layout.
+ * The Valkyrie statues the Feather window lists, in its order, 5 holes each. StatueType 1 takes ATK/MIX feathers
+ * (JewelRequirement [1,3]), type 2 DEF/MIX. Every statue's feathers count (FightPointMgr sums JewelsID over all
+ * statues). The first six have StatueIsOpen = 1; the server opens the last four too (seen in game 2026-12-26).
+ * New statues go at the end so saved builds keep their slot indexes.
  */
 const STATUES = [
   ['Valkyrie - Duel', 'attack'], ['Valkyrie - Wisdom', 'defense'], ['Valkyrie - Rune', 'attack'],
   ['Valkyrie - Fortitude', 'defense'], ['Valkyrie - Weapon', 'attack'], ['Valkyrie - Mist', 'defense'],
+  ['Valkyrie - Intimidation', 'attack'], ['Valkyrie - Relic', 'defense'], ['Valkyrie - Omni', 'attack'],
+  ['Valkyrie - Conqueror', 'defense'],
 ] as const;
 
 export const FEATHER_SLOTS: readonly FeatherSlotDef[] = STATUES.flatMap(([statue, group]) =>

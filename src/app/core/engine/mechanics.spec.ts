@@ -80,7 +80,7 @@ describe('feather sets', () => {
     classes: { 1: [421] },
     suits: [
       { id: 1, name: 'Pair', hole: 2, colors: { 1: 1, 2: 1 }, levels: [{ level: 5, attack: [[0, 47, 100]], defense: [], mix: [] }] },
-      { id: 2, name: 'Trio', hole: 3, colors: { 2: 3 }, levels: [{ level: 5, attack: [[5, 1, 1000]], defense: [], mix: [] }] },
+      { id: 2, name: 'Trio', hole: 3, colors: { 2: 3 }, levels: [{ level: 5, attack: [[5, 1, 1500]], defense: [], mix: [] }] },
     ],
   };
   const cat = (kinds: FeatherKind[]) => ({ featherById: new Map(kinds.map((k) => [k.id, k])), featherSuits: suits } as unknown as Catalog);
@@ -91,10 +91,11 @@ describe('feather sets', () => {
     feathers[1] = { kindId: 2, level: 7 };
     feathers[2] = { kindId: 3, level: 9 };
     const build = { ...emptyBuild(), baseLevel: 99, feathers };
-    // three colour-2 feathers -> "Trio" at the lowest level (5): +10% of the three feathers' attr 421 (50, 70, 90)
+    // three colour-2 feathers -> "Trio" at the lowest level (5): +15% of the summed attr 421 (50 + 70 + 90 = 210),
+    // floored once (31), not per feather (7 + 10 + 13 = 30): the game's Feather Bonuses Overview does the same
     const [set] = featherSetBonuses(build, cat([kind(1, 2), kind(2, 2), kind(3, 2)]));
     expect(set.label).toBe('Valkyrie - Duel feather set: Trio Lv.5');
-    expect(set.attrs).toEqual([{ attr: 421, value: 5 }, { attr: 421, value: 7 }, { attr: 421, value: 9 }]);
+    expect(set.attrs).toEqual([{ attr: 421, value: 31 }]);
   });
 
   it('gives every statue its own set: the same trio in Duel and Rune counts twice', () => {
