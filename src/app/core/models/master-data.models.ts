@@ -40,9 +40,12 @@ export interface EquipmentEntry extends MasterEntry {
   /** ItemTable quality and gender lock (sex id as stored; which id is which gender is not decoded). */
   quality?: number;
   sex?: number;
-  /** Random entry attributes and scripted entries (EquipAttributeTable); listed, not counted by the calculator. */
+  /** ItemTable.ItemDescription: the item tooltip text, game rich text. */
+  desc?: string;
+  /** Random entry attributes (EquipAttributeTable); listed, not counted by the calculator. */
   entryAttrs?: StatBonus[];
-  entryEffects?: { effectId: number; effectType?: number; params?: Record<string, number | string> }[];
+  /** Scripted entries; `script` names the Lua function, counted by entry-effects.ts. */
+  entryEffects?: { effectId: number; effectType?: number; script?: string; params?: Record<string, number | string> }[];
   /** Base attributes rolled within a range (Divine Armament); the rolled value lives in the build. */
   rolls?: { attr: number; min: number; max: number }[];
   /** Divine Armament season (1 = Dawn ... 5 = Aeon) and tier 1..4. */

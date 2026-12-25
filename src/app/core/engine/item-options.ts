@@ -8,8 +8,6 @@ import { StatOption, leveledOption } from './sources/stat-source';
 export interface EnchantOption extends StatOption {
   /** Equipment slot ids (EquipTable.EquipId) the line can appear on. */
   slots: number[];
-  /** Job ids whose line may roll it (effect enchants); empty = any job. */
-  professions: number[];
 }
 
 interface EnchantRow {
@@ -55,14 +53,14 @@ export async function loadEnchantOptions(data: MasterDataService, names: AttrNam
   return rows.flatMap((e): EnchantOption[] => {
     if (e.kind === 'new') {
       const name = e.attr != null ? names.of(e.attr) : e.name;
-      return [{ ...leveledOption(`new-${e.id}`, name, e.levels ?? [], { group: 'Enchant' }), slots: e.slots ?? [], professions: [] }];
+      return [{ ...leveledOption(`new-${e.id}`, name, e.levels ?? [], { group: 'Enchant' }), slots: e.slots ?? [] }];
     }
     if (e.kind === 'newEffect') {
       const attrs = (e.effectId ? buffById.get(e.effectId)?.attrs : undefined) ?? [];
       if (!attrs.length) return [];
       return [{
         id: `effect-${e.id}`, name: buffById.get(e.effectId!)!.name, group: 'Effect enchant', amountLabel: '', min: 0, max: 0,
-        resolve: () => attrs, slots: e.slot != null ? [e.slot] : [], professions: e.profession ?? [],
+        resolve: () => attrs, slots: e.slot != null ? [e.slot] : [],
       }];
     }
     // legacy EquipEnchantTable lines are not offered
@@ -70,8 +68,11 @@ export async function loadEnchantOptions(data: MasterDataService, names: AttrNam
   });
 }
 
-/** Enchant lines that can roll on this item for a wearer on this job line. */
-export function enchantOptionsFor(all: readonly EnchantOption[], item: EquipmentEntry, line: ReadonlySet<number>): EnchantOption[] {
-  return all.filter((o) => o.slots.includes(item.slot) &&
-    (o.professions.length === 0 || o.professions.some((p) => line.has(p))));
+/**
+ * Enchant lines that can sit on this item. EquipNewEnchantTable.profession only picks the roll pool the enchant
+ * preview shows (EquipEnchantPreviewWindow._showPreview); an existing line counts for any job (in game a Gypsy's
+ * shield shows and applies Anti MDMG, whose pool lists Swordsman / Acolyte / Merchant / Monk).
+ */
+export function enchantOptionsFor(all: readonly EnchantOption[], item: EquipmentEntry): EnchantOption[] {
+  return all.filter((o) => o.slots.includes(item.slot));
 }

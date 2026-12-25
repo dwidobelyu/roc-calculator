@@ -1,24 +1,27 @@
 import { Component, computed, input, model } from '@angular/core';
 import { FEATHER_SLOTS, FeatherKind, featherAttrs, featherLevel, featherMaxLevel } from '../../core/engine/feathers';
+import { featherStatueSet } from '../../core/engine/set-bonuses';
+import { MAX_BASE_LEVEL } from '../../core/engine/stat-points';
 import { FeatherPick } from '../../core/models/build.models';
+import { StatBonus } from '../../core/models/master-data.models';
 import { Catalog } from '../../core/services/catalog.service';
 import { AttrList } from '../../shared/components/attr-list';
 import { SectionPanel } from '../../shared/components/section-panel';
 
 /**
- * The 10 feather slots: 5 attack (ATK or MIX feathers) and 5 defense (DEF or MIX). Each slot picks a feather and
- * its level from the game data; the level list stops at what the base level allows.
+ * The feather slots, 5 per Valkyrie statue: attack statues take ATK or MIX feathers, defense statues DEF or MIX.
+ * Each slot picks a feather and its level from the game data; the level list stops at what the base level allows.
  */
 @Component({
   selector: 'app-feather-editor',
   imports: [AttrList, SectionPanel],
   template: `
-    <app-section-panel title="Feathers" [badge]="filled() ? filled() + '/10' : ''"
-      hint="5 attack feathers (ATK or MIX) and 5 defense feathers (DEF or MIX). Pick the feather, then its level.">
-      @for (group of groups; track group.key) {
+    <app-section-panel title="Feathers" [badge]="filled() ? filled() + '/' + total : ''"
+      hint="5 feathers per Valkyrie statue: attack statues take ATK or MIX, defense statues DEF or MIX. Each statue forms its own feather set; the set level is the lowest feather level in that statue, so even levels beat one high feather. Pick the feather, then its level.">
+      @for (statue of statues; track statue) {
         <fieldset class="slot">
-          <legend>{{ group.label }}</legend>
-          @for (row of rowsOf(group.key); track row.index) {
+          <legend>{{ statue }}</legend>
+          @for (row of rowsOf(statue); track row.index) {
             <div class="feather-row">
               <label class="field">
                 <span class="field-label">{{ row.label }}</span>
@@ -46,6 +49,16 @@ import { SectionPanel } from '../../shared/components/section-panel';
               <app-attr-list [attrs]="row.attrs" [names]="catalog().attrNames" />
             }
           }
+          @if (summaries().get(statue); as sum) {
+            <div class="feather-total">
+              <h4 class="sub-head">{{ sum.setLabel }}: Set Stat</h4>
+              <app-attr-list [attrs]="sum.flat" [names]="catalog().attrNames" empty="No set: the set needs matching feather colours." />
+              <h4 class="sub-head">Feather Bonuses Overview (feathers + set %)</h4>
+              <app-attr-list [attrs]="sum.overview" [names]="catalog().attrNames" />
+              <h4 class="sub-head">{{ statue }} total (overview + Set Stat)</h4>
+              <app-attr-list [attrs]="sum.total" [names]="catalog().attrNames" />
+            </div>
+          }
         </fieldset>
       }
     </app-section-panel>
@@ -56,10 +69,8 @@ export class FeatherEditor {
   readonly baseLevel = input.required<number>();
   readonly feathers = model.required<(FeatherPick | null)[]>();
 
-  protected readonly groups = [
-    { key: 'attack', label: 'Attack feathers' },
-    { key: 'defense', label: 'Defense feathers' },
-  ] as const;
+  protected readonly statues = [...new Set(FEATHER_SLOTS.map((s) => s.statue))];
+  protected readonly total = FEATHER_SLOTS.length;
 
   private readonly rows = computed(() => {
     const cat = this.catalog();
@@ -70,8 +81,8 @@ export class FeatherEditor {
       const level = pick && kind ? featherLevel(pick.level, kind, this.baseLevel()) : 0;
       return {
         index,
-        group: slot.group,
-        label: slot.label,
+        statue: slot.statue,
+        label: `Feather ${(index % 5) + 1}`,
         options: cat.featherKinds.filter((k) => slot.accepts.includes(k.type)),
         kind,
         level,
@@ -84,8 +95,24 @@ export class FeatherEditor {
 
   protected readonly filled = computed(() => this.rows().filter((r) => r.kind).length);
 
-  protected rowsOf(group: 'attack' | 'defense') {
-    return this.rows().filter((r) => r.group === group);
+  /** Per statue with feathers: its set and the summed total, to compare with the game's per-statue overview. */
+  protected readonly summaries = computed(() => {
+    const cat = this.catalog();
+    const out = new Map<string, { setLabel: string; flat: StatBonus[]; overview: StatBonus[]; total: StatBonus[] }>();
+    for (const statue of this.statues) {
+      const rows = this.rowsOf(statue).filter((r) => r.kind);
+      if (!rows.length) continue;
+      const set = featherStatueSet(statue, this.feathers(), Math.min(this.baseLevel(), MAX_BASE_LEVEL), cat);
+      const flat = set?.flat ?? [];
+      const boost = (set?.attrs ?? []).filter((a) => !flat.includes(a));
+      const overview = sumAttrs([...rows.flatMap((r) => r.attrs), ...boost]);
+      out.set(statue, { setLabel: set?.label ?? 'No feather set', flat, overview, total: sumAttrs([...overview, ...flat]) });
+    }
+    return out;
+  });
+
+  protected rowsOf(statue: string) {
+    return this.rows().filter((r) => r.statue === statue);
   }
 
   protected pick(index: number, kindId: number): void {
@@ -106,4 +133,11 @@ export class FeatherEditor {
       return next;
     });
   }
+}
+
+/** Adds up bonuses of the same attr, keeping first-seen order (the game's overview lists one row per attr). */
+function sumAttrs(list: readonly StatBonus[]): StatBonus[] {
+  const sum = new Map<number, number>();
+  for (const a of list) sum.set(a.attr, (sum.get(a.attr) ?? 0) + a.value);
+  return [...sum].map(([attr, value]) => ({ attr, value }));
 }

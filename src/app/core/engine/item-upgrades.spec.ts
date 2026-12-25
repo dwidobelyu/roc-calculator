@@ -2,7 +2,7 @@ import { EquipmentEntry } from '../models/master-data.models';
 import { slotAvailable } from './equipment-rules';
 import { hasJobMount } from './mounts';
 import {
-  CardLevelData, SHARED_LOOK_NAME, canLevelCard, cardLevelAttrs, cardMaxLevel, collapseSharedLookSlots, starForLevel,
+  CardLevelData, SHARED_LOOK_NAME, canLevelCard, cardLevelAttrs, cardMaxLevel, collapseSharedLookSlots, socketedCard, starForLevel, starSteps,
 } from './item-upgrades';
 
 describe('card levels', () => {
@@ -65,6 +65,39 @@ describe('card level and star', () => {
 
   it('names the lowest star a level needs', () => {
     expect([0, 5, 6, 10, 11, 15].map((lv) => starForLevel(data, lv))).toEqual([0, 0, 1, 1, 2, 2]);
+  });
+
+  it('sums own, star and level attrs like the game tooltip (Card: Gryphon+ star 1 Lv.10 shows PDMG/MDMG +8.20%)', () => {
+    const levels = { ...data, groups: { '1/3': [{ level: 10, attrs: [{ attr: 425, value: 220 }] }] } };
+    const gryphon = {
+      attrs: [{ attr: 53, value: 2 }, { attr: 55, value: 7 }],
+      effects: [{ effectId: 510025818 }],
+      levels: [
+        { level: 1, attrs: [{ attr: 425, value: 600 }] },
+        { level: 2, attrs: [{ attr: 425, value: 1000 }], effects: [{ effectId: 9 }] },
+      ],
+      levelGroup: '1/3',
+    };
+    expect(socketedCard(levels, gryphon, 1, 10)).toEqual({
+      attrs: [{ attr: 53, value: 2 }, { attr: 55, value: 7 }, { attr: 425, value: 820 }],
+      effects: [{ effectId: 510025818 }],
+    });
+    expect(socketedCard(levels, gryphon, 2, 10).effects).toEqual([{ effectId: 510025818 }, { effectId: 9 }]);
+    // a base card ignores star and level
+    expect(socketedCard(levels, { ...gryphon, levels: undefined }, 1, 10).attrs).toEqual(gryphon.attrs);
+  });
+
+  it('lists what each star adds, like Bonus Stats in game (Gryphon+: +6%, +4%, +2%)', () => {
+    const levels = [
+      { level: 1, attrs: [{ attr: 425, value: 600 }] },
+      { level: 2, attrs: [{ attr: 425, value: 1000 }], effects: [{ effectId: 9 }] },
+      { level: 3, attrs: [{ attr: 425, value: 1200 }], effects: [{ effectId: 9 }] },
+    ];
+    expect(starSteps(levels)).toEqual([
+      { star: 1, attrs: [{ attr: 425, value: 600 }], effects: [] },
+      { star: 2, attrs: [{ attr: 425, value: 400 }], effects: [{ effectId: 9 }] },
+      { star: 3, attrs: [{ attr: 425, value: 200 }], effects: [] },
+    ]);
   });
 
   it('only awakened cards (with star data) level up', () => {

@@ -1,13 +1,22 @@
-import { JobBonusData, jobBonusAttrs } from './job-bonus';
+import { JobBonusData, jobBonusAttrs, jobLevelOffset } from './job-bonus';
 
 const data: JobBonusData = {
   jobChangeLevel: [10, 50, 90, 130, 170],
-  maxJobLevel: { 2101: 90 },
+  maxJobLevel: { 1000: 10, 2000: 50, 2101: 90, 7212: 130 },
   bonus: { 2101: [
     { jobLevel: 15, attrs: [{ attr: 20, value: 1 }, { attr: 22, value: 1 }] },
     { jobLevel: 20, attrs: [{ attr: 20, value: 1 }, { attr: 22, value: 2 }, { attr: 14, value: 1 }] },
   ] },
 };
+
+describe('jobLevelOffset', () => {
+  it('is the job-change level below the job max, so Gypsy Job Lv 40 in game is 130', () => {
+    expect(jobLevelOffset(data, 7212)).toBe(90);
+    expect(jobLevelOffset(data, 2101)).toBe(50);
+    expect(jobLevelOffset(data, 1000)).toBe(0);
+    expect(jobLevelOffset(data, 2000)).toBe(10);
+  });
+});
 
 describe('jobBonusAttrs', () => {
   it('returns the running total of the last award reached', () => {

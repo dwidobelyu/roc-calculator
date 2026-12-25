@@ -1,9 +1,11 @@
+import { Attr } from '../models/attr';
 import { emptyBuild } from '../models/build.models';
 import { EquipmentEntry, StatPointRules } from '../models/master-data.models';
 import type { Catalog } from '../services/catalog.service';
 import { fillDescription } from '../../shared/components/skill-description';
-import { equipmentContributions } from './combatant-factory';
+import { entryEffectContributions, equipmentContributions } from './combatant-factory';
 import { EnchantOption, countedEnchants, enchantOptionsFor, enchantSlotOptions } from './item-options';
+import { InscriptionGem, REFINE_TOTAL_SLOTS, inscriptionAttrs } from './item-upgrades';
 import { EMPTY_MONSTER_FILTER, FilterableMonster, MonsterFilterState, ALL_MONSTERS, ANY_EVENT, eventNames, formGroup, matchesEvent, matchesMonster } from './monster-filter';
 import { MAX_BASE_LEVEL, maxAffordable, pointsAt, spent } from './stat-points';
 
@@ -34,23 +36,18 @@ describe('stat points', () => {
 });
 
 const option = (id: string, extra: Partial<EnchantOption>): EnchantOption => ({
-  id, name: id, amountLabel: '', min: 0, max: 0, resolve: () => [{ attr: 27, value: 10 }], slots: [], professions: [], ...extra,
+  id, name: id, amountLabel: '', min: 0, max: 0, resolve: () => [{ attr: 27, value: 10 }], slots: [], ...extra,
 });
 
 describe('enchant per item', () => {
   const weapon = { id: 1, name: 'Rod', slot: 1, slotName: 'Weapon', holeNum: 1 } as EquipmentEntry;
   const armor = { id: 2, name: 'Robe', slot: 3, slotName: 'Armor', holeNum: 1 } as EquipmentEntry;
-  const magicBoon = option('magic-boon', { slots: [1, 6], professions: [4000, 3000] });
+  const magicBoon = option('magic-boon', { slots: [1, 6] });
   const vit = option('vit', { slots: [2, 3] });
 
-  it('Magic Boon rolls on a weapon for a caster job, not on armor', () => {
-    const mage = new Set([4101, 4000, 1000]);
-    expect(enchantOptionsFor([magicBoon, vit], weapon, mage).map((o) => o.id)).toEqual(['magic-boon']);
-    expect(enchantOptionsFor([magicBoon, vit], armor, mage).map((o) => o.id)).toEqual(['vit']);
-  });
-
-  it('job-locked effect enchants are hidden from other jobs', () => {
-    expect(enchantOptionsFor([magicBoon], weapon, new Set([2000, 1000]))).toEqual([]);
+  it('offers a line by slot only: Magic Boon on a weapon, not on armor', () => {
+    expect(enchantOptionsFor([magicBoon, vit], weapon).map((o) => o.id)).toEqual(['magic-boon']);
+    expect(enchantOptionsFor([magicBoon, vit], armor).map((o) => o.id)).toEqual(['vit']);
   });
 });
 
@@ -100,6 +97,39 @@ describe('cards on equipment', () => {
       .flatMap((c) => c.attrs);
     expect(on(2)).toEqual([{ attr: 48, value: 1200 }]);
     expect(on(1)).toEqual([]);
+  });
+
+  it('Refined Tempered stacks once per 3 refine on weapon, armor, cape, boots and accessories, not off-hand', () => {
+    const gem: InscriptionGem = { id: 1, name: 'Tempered', stat: '', quality: 3, rare: true, season: 1, attrs: [],
+      effects: [{ effectId: 1, desc: '', script: [{ effectType: 20, param: 'RefineTotalSideAttr|FixPhys=6|FixMagic=2|PerAtk=18' }] }] };
+    expect(inscriptionAttrs(gem, 35)).toEqual([
+      { attr: 43, value: 66 }, { attr: 45, value: 22 }, { attr: 28, value: 198 }, { attr: 37, value: 198 },
+    ]);
+    expect(inscriptionAttrs(gem, 2)).toEqual([]);
+    expect(REFINE_TOTAL_SLOTS.has(2)).toBe(false);
+  });
+
+  it('a Divine Build scripted entry counts from its refine step (Silver Glory +12: 1 PATK per highest stat, up to 250)', () => {
+    const silverGlory = { fatherId: 7, name: 'Cloak', attrs: [], refineAttrs: [], scripted: 1, entryEffects: [{ effectId: 420221201,
+      script: 'MaxAttrPerAdd', params: { jinglian: 12, attrper: 1, attr1: 27, value1: 1, attrlimit: 250 } }] };
+    const withBuild = { ...cat, divineBuilds: new Map([[1, [silverGlory]]]) } as unknown as Catalog;
+    const at = (refine: number, dex: number) => entryEffectContributions({ ...emptyBuild(), jobId: 2000,
+      equipment: [{ slot: 1, equipId: 1, refine, enhance: 0, cardIds: [], build: 7 }] }, withBuild, (a) => (a === Attr.DEX_FINAL ? dex : 0))
+      .flatMap((c) => c.attrs);
+    expect(at(17, 235)).toEqual([{ attr: 27, value: 235 }]);
+    expect(at(17, 300)).toEqual([{ attr: 27, value: 250 }]);
+    expect(at(11, 235)).toEqual([]);
+  });
+
+  it('a card effect scripted on refine counts from the refine of its item (Vagabond Wolf: +12 PDMG +3%)', () => {
+    const wolf = { id: 13, name: 'Vagabond Wolf', slots: [1], attrs: [], effects: [{ effectId: 510025919 }] };
+    const buff = { id: 510025919, name: '', desc: '', attrs: [],
+      script: [{ effectType: 20, param: 'JingLianCard|jinglian=12|attr1=65|value1=300' }] };
+    const withCard = { ...cat, cardById: new Map([[13, wolf]]), equipBuffById: new Map([[buff.id, buff]]) } as unknown as Catalog;
+    const at = (refine: number) => entryEffectContributions({ ...emptyBuild(), jobId: 2000,
+      equipment: [{ slot: 1, equipId: 1, refine, enhance: 0, cardIds: [13] }] }, withCard, () => 0).flatMap((c) => c.attrs);
+    expect(at(17)).toEqual([{ attr: 65, value: 300 }]);
+    expect(at(11)).toEqual([]);
   });
 });
 

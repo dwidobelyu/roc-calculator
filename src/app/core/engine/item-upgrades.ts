@@ -1,3 +1,4 @@
+import { Attr } from '../models/attr';
 import { EquipmentEntry, StatBonus } from '../models/master-data.models';
 
 /** card-levels.json: CardLevelTable.LevelUpAddAttr summed per (slot/quality) group (CardEvolutionMgr.GetCardAttr). */
@@ -34,6 +35,46 @@ export function cardLevelAttrs(data: CardLevelData, group: string | undefined, l
   return data.groups[group]?.findLast((l) => l.level <= lv)?.attrs ?? [];
 }
 
+/** What each star adds on its own, as the card tooltip's Bonus Stats list it (`levels` holds totals up to a star). */
+export function starSteps<E extends { effectId: number }>(levels: readonly { level: number; attrs: StatBonus[]; effects?: E[] }[]) {
+  return levels.map((l, i) => {
+    const prev = levels[i - 1];
+    const before = (attr: number) => prev?.attrs.find((p) => p.attr === attr)?.value ?? 0;
+    return {
+      star: l.level,
+      attrs: l.attrs.map((a) => ({ attr: a.attr, value: a.value - before(a.attr) })).filter((a) => a.value),
+      effects: (l.effects ?? []).filter((e) => !prev?.effects?.some((p) => p.effectId === e.effectId)),
+    };
+  });
+}
+
+/** The card fields socketedCard reads (CardEntry in catalog.service). */
+export interface SocketableCard {
+  attrs?: StatBonus[];
+  effects?: { effectId: number; desc?: string }[];
+  levels?: { level: number; attrs: StatBonus[]; effects?: { effectId: number; desc?: string }[] }[];
+  levelGroup?: string;
+}
+
+/**
+ * A socketed card as the game counts and shows it (CardEvolutionMgr.GetCardAttr): own attrs + star bonus (stars
+ * 1..star) + level bonus, summed per attribute, and its effects plus those its star adds. Star and level count only
+ * for awakened "+" cards.
+ */
+export function socketedCard(data: CardLevelData, card: SocketableCard, star: number, level: number) {
+  const awakened = canLevelCard(card);
+  const s = awakened ? star : 0;
+  const starRow = s ? card.levels?.findLast((l) => l.level <= s) : undefined;
+  const sum = new Map<number, number>();
+  for (const a of [...(card.attrs ?? []), ...(starRow?.attrs ?? []), ...(awakened ? cardLevelAttrs(data, card.levelGroup, level, s) : [])]) {
+    sum.set(a.attr, (sum.get(a.attr) ?? 0) + a.value);
+  }
+  return {
+    attrs: [...sum].map(([attr, value]): StatBonus => ({ attr, value })),
+    effects: [...(card.effects ?? []), ...(starRow?.effects ?? [])],
+  };
+}
+
 /** inscriptions.json: Legendary Ornament accessories that take one Inscription gem, and the gems. */
 export interface InscriptionGem {
   id: number;
@@ -49,6 +90,25 @@ export interface InscriptionGem {
 export interface InscriptionData {
   ornamentIds: number[];
   gems: InscriptionGem[];
+}
+
+/** Calculator slots RefineTotalSideAttr sums (EquipPos 0 and 5-9): weapon, armor, cape, boots, both accessories. */
+export const REFINE_TOTAL_SLOTS: ReadonlySet<number> = new Set([1, 3, 4, 5, 6]);
+
+/**
+ * A gem's attrs plus its RefineTotalSideAttr script (Refined Tempered, buff_trigger_result_change_attr.lua:16010):
+ * one stack per 3 levels of `totalRefine`, each adding FixPhys Ignore PDEF, FixMagic Ignore MDEF and PerAtk PATK/MATK %.
+ */
+export function inscriptionAttrs(gem: InscriptionGem, totalRefine: number): StatBonus[] {
+  const stacks = Math.floor(totalRefine / 3);
+  const scripted = gem.effects.flatMap((e) => e.script ?? []).flatMap((line) => {
+    const [name, ...args] = line.param.split('|');
+    if (name !== 'RefineTotalSideAttr' || stacks <= 0) return [];
+    const p = Object.fromEntries(args.map((a) => a.split('=')));
+    return ([[Attr.IGNORE_DEF, p['FixPhys']], [Attr.IGNORE_MDEF, p['FixMagic']], [Attr.WEAPON_ATK_PER, p['PerAtk']], [Attr.WEAPON_MATK_PER, p['PerAtk']]] as const)
+      .map(([attr, v]) => ({ attr, value: Number(v) * stacks }));
+  });
+  return [...gem.attrs, ...scripted];
 }
 
 /**

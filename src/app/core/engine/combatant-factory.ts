@@ -1,14 +1,16 @@
 import { Attr } from '../models/attr';
-import { PlayerBuild, SourcePick } from '../models/build.models';
+import { EquipSlotState, PlayerBuild, SourcePick } from '../models/build.models';
 import { Combatant } from '../models/combat.models';
-import { LeveledBonus, MonsterEntry, StatBonus } from '../models/master-data.models';
+import { EquipmentEntry, LeveledBonus, MonsterEntry, StatBonus } from '../models/master-data.models';
 import { Catalog } from '../services/catalog.service';
 import { AttrSheet } from './attr-sheet';
 import { calculateAttributes } from './attribute-calculator';
 import { BOSS_RANKS } from './combat-tables';
 import { canEquip, jobLineIds, slotAvailable } from './equipment-rules';
+import { DivineBuild, buildAttrs } from './divine-build';
+import { StatReader, buffEntryEffects, entryEffectAttrs } from './entry-effects';
 import { MAX_ENCHANT_LINES, countedEnchants, enchantOptionsFor } from './item-options';
-import { canLevelCard, cardLevelAttrs, slotItemId } from './item-upgrades';
+import { REFINE_TOTAL_SLOTS, canLevelCard, inscriptionAttrs, slotItemId, socketedCard } from './item-upgrades';
 import { ammoFor } from './ammo';
 import { DynamicMonsterInput, dynamicMonsterStats } from './dynamic-monster';
 import { petAttrs, petRawSheet } from './pet-combatant';
@@ -19,7 +21,7 @@ import { ActiveEffect, fightTempFrom } from './fight-temp';
 import { STAT_SOURCE_KINDS } from './sources/kinds';
 import { StatOption } from './sources/stat-source';
 import { MAX_BASE_LEVEL } from './stat-points';
-import { featherSetBonuses, gearSetBonuses } from './set-bonuses';
+import { divineSetBonuses, featherSetBonuses, gearSetBonuses } from './set-bonuses';
 import { FEATHER_SLOTS, featherAttrs, featherLevel } from './feathers';
 import { canRide, defaultMount, hasJobMount } from './mounts';
 import { petEvolutionAttrs } from './pets';
@@ -37,6 +39,9 @@ const levelAttrs = (levels: LeveledBonus[] | undefined, lv: number) =>
 export function equipmentContributions(build: PlayerBuild, cat: Catalog): SourceContribution[] {
   const out: SourceContribution[] = [];
   const line = jobLineIds(cat.jobs, build.jobId);
+  const totalRefine = build.equipment
+    .filter((s) => REFINE_TOTAL_SLOTS.has(s.slot) && s.equipId != null)
+    .reduce((sum, s) => sum + s.refine, 0);
   for (const s of build.equipment) {
     const itemId = slotItemId(s.slot, s.equipId); // Face/Mouth/Back/Fashion always wear their fixed item
     const eq = itemId != null ? cat.equipById.get(itemId) : undefined;
@@ -50,32 +55,25 @@ export function equipmentContributions(build: PlayerBuild, cat: Catalog): Source
     if (s.refine && eq.refineGroup != null) {
       out.push({ label: `${eq.name} refine +${s.refine}`, attrs: levelAttrs(cat.refineByGroup.get(eq.refineGroup), s.refine) });
     }
+    const divineBuild = pickedDivineBuild(s, eq.id, cat);
+    if (divineBuild) {
+      out.push({ label: `${eq.name} build: ${divineBuild.prefix ?? divineBuild.name}`, attrs: buildAttrs(divineBuild, s.refine) });
+    }
     // shortcut: the game caps enhance at min(slot max, player level) (EquipStrengthenmoreMgr); capped at Lv.99 here, not the build's level
     const enhance = Math.min(s.enhance, MAX_BASE_LEVEL);
     if (enhance) {
       out.push({ label: `${eq.slotName} enhance Lv.${enhance}`, attrs: levelAttrs(cat.enhanceBySlot.get(eq.slot), enhance) });
     }
-    // only as many cards as the item has slots
-    s.cardIds.slice(0, eq.holeNum).forEach((id, hole) => {
-      const card = cat.cardById.get(id);
-      if (!card || !card.slots.includes(eq.slot)) return;
-      // only awakened "+" cards have stars and levels; a base card counts its own attributes only
-      const awakened = canLevelCard(card);
-      const star = awakened ? s.cardLevels?.[hole] ?? 0 : 0;
-      const lv = awakened ? s.cardLv?.[hole] ?? 0 : 0;
+    for (const { card, star, lv, socketed } of slotCards(s, eq, cat)) {
       out.push({
         label: card.name + (star ? ` star ${star}` : '') + (lv ? ` Lv.${lv}` : ''),
-        attrs: [
-          ...(card.attrs ?? []),
-          ...(star ? levelAttrs(card.levels, star) : []),
-          ...cardLevelAttrs(cat.cardLevels, card.levelGroup, lv, star),
-          ...(card.effects ?? []).flatMap((e) => cat.equipBuffAttrs.get(e.effectId) ?? []),
-        ],
+        attrs: [...socketed.attrs, ...socketed.effects.flatMap((e) => cat.equipBuffAttrs.get(e.effectId) ?? [])],
       });
-    });
-    out.push(...picksOf(`${eq.name} enchant`, countedEnchants(s.enchants), enchantOptionsFor(cat.enchantOptions, eq, line), MAX_ENCHANT_LINES));
+    }
+    if (s.affixes?.length) out.push(...picksOf(`${eq.name} trait`, s.affixes, cat.divineAffixes.get(eq.affixGarage ?? 0) ?? [], eq.maxAffixes ?? 0));
+    out.push(...picksOf(`${eq.name} enchant`, countedEnchants(s.enchants), enchantOptionsFor(cat.enchantOptions, eq), MAX_ENCHANT_LINES));
     const gem = s.inscription != null && cat.inscriptionOrnaments.has(eq.id) ? cat.inscriptionById.get(s.inscription) : undefined;
-    if (gem) out.push({ label: `${eq.name} inscription: ${gem.name}`, attrs: gem.attrs });
+    if (gem) out.push({ label: `${eq.name} inscription: ${gem.name}`, attrs: inscriptionAttrs(gem, totalRefine) });
   }
   return out;
 }
@@ -89,7 +87,50 @@ function picksOf(label: string, picks: SourcePick[] | undefined, valid: StatOpti
   });
 }
 
-/** Active mount (job default when none is chosen), the 10 feathers and the active pet's owner bonus. */
+/** Cards socketed in a worn item that fit its slot, with the star and level they count at. */
+function slotCards(s: EquipSlotState, eq: EquipmentEntry, cat: Catalog) {
+  // only as many cards as the item has slots
+  return s.cardIds.slice(0, eq.holeNum).flatMap((id, hole) => {
+    const card = cat.cardById.get(id);
+    if (!card || !card.slots.includes(eq.slot)) return [];
+    // only awakened "+" cards have stars and levels; a base card counts its own attributes only
+    const awakened = canLevelCard(card);
+    const star = awakened ? s.cardLevels?.[hole] ?? 0 : 0;
+    const lv = awakened ? s.cardLv?.[hole] ?? 0 : 0;
+    return [{ card, star, lv, socketed: socketedCard(cat.cardLevels, card, star, lv) }];
+  });
+}
+
+/** The Divine Build the slot carries, when its item has it. */
+function pickedDivineBuild(s: EquipSlotState, equipId: number, cat: Catalog): DivineBuild | undefined {
+  return s.build != null ? cat.divineBuilds.get(equipId)?.find((b) => b.fatherId === s.build) : undefined;
+}
+
+/**
+ * Worn items' scripted entries, those of their Divine Build and their cards' refine-scripted effects (refine steps,
+ * stat-dependent bonuses); `stat` reads the wearer's final attributes.
+ */
+export function entryEffectContributions(build: PlayerBuild, cat: Catalog, stat: StatReader): SourceContribution[] {
+  const line = jobLineIds(cat.jobs, build.jobId);
+  return build.equipment.flatMap((s) => {
+    const itemId = slotItemId(s.slot, s.equipId);
+    const eq = itemId != null ? cat.equipById.get(itemId) : undefined;
+    if (!eq || !canEquip(eq, line) || !slotAvailable(eq.slot, cat.jobs, build.jobId)) return [];
+    const divineBuild = pickedDivineBuild(s, eq.id, cat);
+    const effects = [...(eq.entryEffects ?? []), ...(divineBuild?.entryEffects ?? [])];
+    const attrs = effects.flatMap((e) => entryEffectAttrs(e, s.refine ?? 0, stat));
+    const out = attrs.length ? [{ label: `${eq.name} effects`, attrs }] : [];
+    // card effects scripted on the refine of the item they sit in (JingLianCard)
+    for (const { card, socketed } of slotCards(s, eq, cat)) {
+      const cardAttrs = socketed.effects.flatMap((e) => buffEntryEffects(cat.equipBuffById.get(e.effectId)))
+        .flatMap((e) => entryEffectAttrs(e, s.refine ?? 0, stat));
+      if (cardAttrs.length) out.push({ label: `${card.name} effects`, attrs: cardAttrs });
+    }
+    return out;
+  });
+}
+
+/** Active mount (job default when none is chosen), the statue feathers and the active pet's owner bonus. */
 export function characterContributions(build: PlayerBuild, cat: Catalog): SourceContribution[] {
   const out: SourceContribution[] = [];
   // only jobs with their own base mount ride one (Novice has none)
@@ -177,36 +218,44 @@ export function sourceContributions(build: PlayerBuild, cat: Catalog): SourceCon
 export function playerCombatant(
   build: PlayerBuild, cat: Catalog, extra: SourceContribution[] = [],
 ): { combatant: Combatant; contributions: SourceContribution[] } {
-  const s = new AttrSheet();
   const job = cat.jobs.find((j) => j.id === build.jobId);
   const line = jobLineIds(cat.jobs, build.jobId);
   const weaponSlot = build.equipment.find((e) => e.slot === 1 && e.equipId != null);
   const weapon = weaponSlot ? cat.equipById.get(weaponSlot.equipId!) : undefined;
   const weaponType = (weapon && canEquip(weapon, line) && weapon.weaponType) || 0;
 
-  s.set(Attr.JOB, build.jobId);
-  s.set(Attr.BASE_LV, Math.min(build.baseLevel, MAX_BASE_LEVEL));
-  s.set(Attr.WEAPON_TYPE, weaponType);
-  s.set(Attr.BASE_ASPD, [4000, 4101, 4102, 4103, 4201, 4202, 4203].includes(build.jobId) ? 146 : 156);
-  s.set(Attr.STR, build.stats.str);
-  s.set(Attr.AGI, build.stats.agi);
-  s.set(Attr.VIT, build.stats.vit);
-  s.set(Attr.INT, build.stats.int);
-  s.set(Attr.DEX, build.stats.dex);
-  s.set(Attr.LUK, build.stats.luk);
-
   const contributions = [
-    ...equipmentContributions(build, cat), ...gearSetBonuses(build, cat), ...characterContributions(build, cat),
+    ...equipmentContributions(build, cat), ...gearSetBonuses(build, cat), ...divineSetBonuses(build, cat), ...characterContributions(build, cat),
     ...featherSetBonuses(build, cat), ...sourceContributions(build, cat), ...extra,
   ];
   const ammo = build.ammoId != null ? ammoFor(weaponType, cat.ammo).find((a) => a.id === build.ammoId) : undefined;
   if (ammo) contributions.push({ label: `Arrow: ${ammo.name}`, attrs: ammo.attrs });
-  for (const c of contributions) s.addAll(c.attrs);
   const offhandSlot = build.equipment.find((e) => e.slot === 2 && e.equipId != null);
   const offhand = offhandSlot ? cat.equipById.get(offhandSlot.equipId!) : undefined;
-  applyAttrLimits(s, cat.attrLimits);
-  calculateAttributes(s, cat.jobTables, { offhandWeaponType: (offhand && canEquip(offhand, line) && offhand.weaponType) || 0 });
-  applyAttrLimits(s, cat.attrLimits);
+  const sheetOf = (all: SourceContribution[]) => {
+    const s = new AttrSheet();
+    s.set(Attr.JOB, build.jobId);
+    s.set(Attr.BASE_LV, Math.min(build.baseLevel, MAX_BASE_LEVEL));
+    s.set(Attr.WEAPON_TYPE, weaponType);
+    s.set(Attr.BASE_ASPD, [4000, 4101, 4102, 4103, 4201, 4202, 4203].includes(build.jobId) ? 146 : 156);
+    s.set(Attr.STR, build.stats.str);
+    s.set(Attr.AGI, build.stats.agi);
+    s.set(Attr.VIT, build.stats.vit);
+    s.set(Attr.INT, build.stats.int);
+    s.set(Attr.DEX, build.stats.dex);
+    s.set(Attr.LUK, build.stats.luk);
+    for (const c of all) s.addAll(c.attrs);
+    applyAttrLimits(s, cat.attrLimits);
+    calculateAttributes(s, cat.jobTables, { offhandWeaponType: (offhand && canEquip(offhand, line) && offhand.weaponType) || 0 });
+    applyAttrLimits(s, cat.attrLimits);
+    return s;
+  };
+  // scripted entries read final stats, so they are resolved on a first pass and the sheet is rebuilt with them
+  // shortcut: one re-pass; an entry whose bonus moves the stat another entry reads is not iterated to a fixed point
+  const first = sheetOf(contributions);
+  const entries = entryEffectContributions(build, cat, (a) => first.get(a));
+  contributions.push(...entries);
+  const s = entries.length ? sheetOf(contributions) : first;
 
   return {
     combatant: {
@@ -284,7 +333,7 @@ export function monsterCombatant(m: MonsterEntry, cat: Catalog, extra: StatBonus
 }
 
 /**
- * Deployed pets: evolution deployed bonus. Assist pets: evolution assist bonus. ROC has no pet star step, so the
+ * Every pet: evolution tier bonus, plus the deployed or the assist bonus. ROC has no pet star step, so the
  * PetRankUpTable star bonus is not added.
  */
 export function petContributions(build: PlayerBuild, cat: Catalog): SourceContribution[] {

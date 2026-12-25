@@ -1,45 +1,73 @@
 import { Component, computed, input } from '@angular/core';
-import { Attr } from '../../core/models/attr';
+import { AttrSheet } from '../../core/engine/attr-sheet';
 import { Combatant } from '../../core/models/combat.models';
+import { ADVANCED_STATS, BASE_STATS, BASIC_STATS, SPECIAL_STATS, StatRow } from '../../core/models/stat-panel';
 
-const ROWS: [string, number, 'int' | 'pct' | 'aspd'][] = [
-  ['HP', Attr.MAX_HP_FINAL, 'int'], ['SP', Attr.MAX_SP_FINAL, 'int'],
-  ['PATK', Attr.BASE_ATK_FINAL, 'int'], ['Equipment PATK', Attr.WEAPON_ATK_FINAL, 'int'],
-  ['Refine PATK', Attr.TOTAL_REFINE, 'int'],
-  ['MATK', Attr.BASE_MATK_FINAL, 'int'], ['Equipment MATK', Attr.WEAPON_MATK_FINAL, 'int'],
-  ['Refine MATK', Attr.TOTAL_MREFINE, 'int'],
-  ['PDEF', Attr.BASE_DEF_FINAL, 'int'], ['Equipment PDEF', Attr.DEF_FINAL, 'int'],
-  ['MDEF', Attr.BASE_MDEF_FINAL, 'int'], ['Equipment MDEF', Attr.MDEF_FINAL, 'int'],
-  ['HIT', Attr.HIT_FINAL, 'int'], ['FLEE', Attr.FLEE_FINAL, 'int'],
-  ['CRIT', Attr.CRI_FINAL, 'int'], ['CRIT RES', Attr.CRI_RES_FINAL, 'int'],
-  ['CRIT DMG', Attr.CRI_DAM_PER, 'pct'], ['Attacks per second', Attr.ASPD_FINAL, 'aspd'],
-  ['Fixed cast time', Attr.CT_FIXED_PER_FINAL, 'pct'], ['Variable cast time', Attr.CT_CHANGE_PER_FINAL, 'pct'],
-  ['PDMG', Attr.DAM_INCREASE_FINAL, 'pct'], ['PDMG reduction', Attr.DAM_REDUC_FINAL, 'pct'],
-  ['MDMG', Attr.MDAM_INCREASE_FINAL, 'pct'], ['MDMG reduction', Attr.MDAM_REDUC_FINAL, 'pct'],
-  ['STR', Attr.STR_FINAL, 'int'], ['AGI', Attr.AGI_FINAL, 'int'], ['VIT', Attr.VIT_FINAL, 'int'],
-  ['INT', Attr.INT_FINAL, 'int'], ['DEX', Attr.DEX_FINAL, 'int'], ['LUK', Attr.LUK_FINAL, 'int'],
-];
+/** RoleInfoMgr.GetAttrNum: 0 stays 0, FloorNum > 0 gives 2 decimals, otherwise round up. */
+const num = (v: number, decimals: boolean): string => (v === 0 ? '0' : decimals ? v.toFixed(2) : String(Math.ceil(v)));
 
-/** Final derived stats of a unit, as computed by the attribute port. */
+/** RoleInfoHandler.RefreshSecondLevelUI: value = own attr + children, formatted per row kind. */
+export function statValue(a: AttrSheet, [id, , format, children = []]: StatRow): string {
+  const v = children.reduce((sum, c) => sum + a.get(c), a.get(id));
+  switch (format) {
+    case 'pct': return num(v / 100, false) + '%';
+    case 'pct2': return num(v / 100, true) + '%';
+    case 'sec': return num(v / 10000, false);
+    case 'sec2': return num(v / 10000, true);
+    case 'mspd': {
+      // the game divides by the job's move speed; the engine's 100% base is attr 73, or 10000 when unset
+      const jobSpeed = (a.get(73) || 10000) / 100;
+      return String(Math.floor(Math.floor((v / jobSpeed) * 100) / 100 + 0.5)) + '%';
+    }
+    default: return String(v);
+  }
+}
+
+/**
+ * Final stats laid out like the in-game Character > Details panel: the six stats as Stats + Bonus, then the
+ * collapsible General Stats and Quasi-Stats sections (two per row, the game's left/right pairs) and Special
+ * (one per row, only rows that are not 0).
+ */
 @Component({
   selector: 'app-stats-summary',
   template: `
-    <dl class="stats">
-      @for (r of rows(); track r.label) {
-        <div><dt>{{ r.label }}</dt><dd class="num">{{ r.value }}</dd></div>
+    <table class="base-stats">
+      <thead><tr><th scope="col"></th><th scope="col" class="num">Stats</th><th scope="col" class="num">Bonus</th></tr></thead>
+      <tbody>
+        @for (r of base(); track r.label) {
+          <tr><th scope="row">{{ r.label }}</th><td class="num">{{ r.points }}</td><td class="num">{{ r.bonus }}</td></tr>
+        }
+      </tbody>
+    </table>
+    @for (g of groups(); track g.title) {
+      @if (g.rows.length) {
+        <details class="stat-section" open>
+          <summary>{{ g.title }}</summary>
+          <dl class="stats" [class.stats-pairs]="g.pairs" [class.stats-single]="!g.pairs">
+            @for (r of g.rows; track r.id) {
+              <div><dt>{{ r.label }}</dt><dd class="num">{{ r.value }}</dd></div>
+            }
+          </dl>
+        </details>
       }
-    </dl>
+    }
   `,
 })
 export class StatsSummary {
   readonly combatant = input.required<Combatant>();
 
-  protected readonly rows = computed(() => {
+  protected readonly base = computed(() => {
     const a = this.combatant().attrs;
-    return ROWS.map(([label, id, f]) => {
-      const v = a.get(id);
-      const value = f === 'pct' ? `${+(v / 100).toFixed(2)}%` : f === 'aspd' ? (v / 10000).toFixed(2) : String(v);
-      return { label, value };
-    });
+    return BASE_STATS.map(([id, label, , children]) => ({ label, points: a.get(id), bonus: a.get(children?.[0] ?? 0) }));
+  });
+
+  protected readonly groups = computed(() => {
+    const a = this.combatant().attrs;
+    const rows = (list: readonly StatRow[]) => list.map((r) => ({ id: r[0], label: r[1], value: statValue(a, r) }));
+    return [
+      { title: 'General Stats', pairs: true, rows: rows(BASIC_STATS) },
+      { title: 'Quasi-Stats', pairs: true, rows: rows(ADVANCED_STATS) },
+      { title: 'Special', pairs: false, rows: rows(SPECIAL_STATS.filter(([id]) => a.get(id) !== 0)) },
+    ];
   });
 }
