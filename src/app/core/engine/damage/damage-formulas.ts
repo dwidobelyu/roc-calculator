@@ -2,6 +2,7 @@ import { DamageFormula } from './formula';
 import { GENERIC_FORMULAS } from './generic-formulas';
 import { SPECIAL_FORMULAS } from './special';
 
+export { inputsFor } from './formula';
 export type { DamageFormula, FormulaContext, SkillInput, StateInput } from './formula';
 
 const BY_SCRIPT = new Map([...GENERIC_FORMULAS, ...SPECIAL_FORMULAS].map((f) => [f.script, f]));

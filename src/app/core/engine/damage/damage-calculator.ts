@@ -1,8 +1,11 @@
 import { Attr } from '../../models/attr';
-import { BreakdownLine, Combatant, DamageRequest, DamageResult } from '../../models/combat.models';
+import { Combatant, DamageRequest, DamageResult } from '../../models/combat.models';
 import { attackElementOf, elementSource } from '../skill-element';
-import { buildModifiers, globalMultiplier } from './damage-modifiers';
+import { buildModifiers, damageTakenFactors, globalFactors, isPvp } from './damage-modifiers';
 import { DamageFormula, FormulaContext, SkillInput, resolveFormula } from './damage-formulas';
+import { inputsFor } from './formula';
+import { gearRates } from './gear-damage';
+import { explainPart, panelRows } from './damage-steps';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
@@ -30,6 +33,7 @@ export function calculateDamage(req: DamageRequest): DamageResult | null {
     critical: first.critical
       ? { min: sum((r) => r.critical?.min ?? r.normal.min), max: sum((r) => r.critical?.max ?? r.normal.max) }
       : null,
+    parts: parts.flatMap((r) => r.parts),
     notes: [`Total of ${parts.length} damage parts.`, ...first.notes],
   };
 }
@@ -39,7 +43,7 @@ function calculateSegment(req: DamageRequest, segment: number): DamageResult | n
   const { formula, approximated } = resolveFormula(level.script, skill.damageType);
   if (!formula) return null;
 
-  const pvp = c.kind === 'player' && t.kind === 'player';
+  const pvp = isPvp(c, t);
   const at = <T>(arr: T[], fallback: T) => arr[segment] ?? arr[0] ?? fallback;
   const ratio = at(pvp ? level.pvpRatio : level.pveRatio, 10000);
   const flat = at(pvp ? level.pvpFlat : level.pveFlat, 0);
@@ -56,13 +60,17 @@ function calculateSegment(req: DamageRequest, segment: number): DamageResult | n
   const ctx: FormulaContext = {
     attacker: c, target: t, skill, level, segment, hits: tableHits, pvp,
     config: (pvp ? level.pvpConfig ?? level.config : level.config) ?? {},
-    state: stateValues(formula, req.state),
+    state: stateValues(formula, skill.id, req.state),
   };
   const hits = formula.hitCount ? formula.hitCount(ctx) : tableHits;
 
   const attackElement = resolveAttackElement(skill, formula, c);
-  const m = buildModifiers(c, t, attackElement);
-  const global = formula.usesGlobalMultiplier ? globalMultiplier(c, t, formula.damageKind) : 1;
+  const m = { ...buildModifiers(c, t, attackElement), ...gearRates(formula.script, skill.id, level.level, c.fightTemp) };
+  const factors = [
+    ...(formula.globalFactors?.(ctx) ?? (formula.usesGlobalMultiplier ? globalFactors(c, t, formula.damageKind) : [])),
+    ...damageTakenFactors(t),
+  ];
+  const global = factors.reduce((p, f) => p * f.value, 1);
   // floor at the hit count is applied before the crit multiplier (DC:1764-1774)
   const at_ = (F: number) => Math.max(formula.raw(m, input, F, ctx) * global, hits);
   const normal = { min: Math.floor(at_(m.floatMin)), max: Math.floor(at_(m.floatMax)) };
@@ -88,14 +96,17 @@ function calculateSegment(req: DamageRequest, segment: number): DamageResult | n
     normal,
     critical,
     ...rollChances(formula, ctx, req.attackerCount),
-    breakdown: breakdown(formula, m, input, global, hits, critMul),
+    parts: [explainPart({
+      formula, ctx, m, s: input, tableRatio: ratio / 10000, globalFactors: factors, critMultiplier: critMul, hits, normal, critical,
+    })],
+    panelRows: panelRows(formula.damageKind === 'magic', attackElement, ctx),
     notes,
   };
 }
 
 /** Values for the formula's declared state inputs: the user's value, else the input default, else 0. */
-export function stateValues(f: DamageFormula, given: Readonly<Record<string, number>> = {}): Record<string, number> {
-  return Object.fromEntries((f.stateInputs ?? []).map((i) => [i.key, given[i.key] ?? i.default ?? 0]));
+export function stateValues(f: DamageFormula, skillId: number, given: Readonly<Record<string, number>> = {}): Record<string, number> {
+  return Object.fromEntries(inputsFor(f, skillId).map((i) => [i.key, given[i.key] ?? i.default ?? 0]));
 }
 
 /** Attack element from the skill's element source (skill-element.ts) and the attacker's weapon and arrow. */
@@ -150,46 +161,4 @@ function rollChances(f: DamageFormula, ctx: FormulaContext, attackers: number) {
     ? (sjgd ? tft('EQUIP_JJCJ_MAGICBLOCKPRO') / 10000 : 0)
     : tft('SKILL_COMMON_BLOCK') / 10000 + (sjgd ? tft('EQUIP_JJCJ_PHYSICBLOCKPRO') / 10000 : 0);
   return { perfectHitChance: perfect, hitChance: hit * (1 - clamp(block, 0, 1)), critChance: crit };
-}
-
-function breakdown(
-  f: DamageFormula,
-  m: ReturnType<typeof buildModifiers>,
-  s: SkillInput,
-  global: number,
-  hits: number,
-  critMul: number,
-): BreakdownLine[] {
-  const magic = f.damageKind === 'magic';
-  const lines: BreakdownLine[] = magic
-    ? [
-        { label: 'Status MATK', value: m.matk, source: 'game' },
-        { label: 'Weapon + refine MATK', value: m.weaponMatk, source: 'game' },
-        { label: 'MDEF multiplier', value: m.mdef, source: 'inferred' },
-        { label: 'Soft MDEF (subtracted)', value: m.mdefFlat, source: 'game' },
-        { label: 'Target class x MDMG% bonus', value: m.npcMagic, source: 'inferred' },
-        { label: 'Additional magic damage', value: m.additionalMatk, source: 'game' },
-      ]
-    : [
-        { label: 'Status ATK (counted x2)', value: m.atk, source: 'game' },
-        { label: 'Weapon + refine ATK', value: m.weaponAtk, source: 'game' },
-        { label: 'Weapon vs size', value: m.size, source: 'game' },
-        { label: 'DEF multiplier', value: m.def, source: 'inferred' },
-        { label: 'Soft DEF (subtracted)', value: m.defFlat, source: 'game' },
-        { label: 'Target class x PDMG% bonus', value: m.npc, source: 'inferred' },
-        { label: 'Additional physical damage', value: m.additionalAtk, source: 'game' },
-      ];
-  lines.push(
-    { label: 'Skill ratio', value: s.skillPer, source: 'game' },
-    { label: 'Skill flat damage', value: s.skillNum, source: 'game' },
-    { label: 'Element table', value: m.element, source: 'game' },
-    { label: 'Element damage %', value: m.elementBonus, source: 'inferred' },
-    { label: 'Race damage %', value: 1 + m.race, source: 'inferred' },
-    { label: 'Size damage %', value: 1 + m.sizeInc, source: 'inferred' },
-    { label: 'Damage float', value: (m.floatMin + m.floatMax) / 2, source: 'inferred' },
-    { label: 'Global multiplier (PvP/PvE chain)', value: global, source: 'game' },
-    { label: 'Hits', value: hits, source: 'game' },
-  );
-  if (f.canCrit) lines.push({ label: 'Crit multiplier', value: critMul, source: 'game' });
-  return lines;
 }

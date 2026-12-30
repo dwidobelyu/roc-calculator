@@ -1,7 +1,7 @@
 import { Attr, pct } from '../../../models/attr';
 import { FormulaContext, StateInput, physicalTotal } from '../formula';
 import {
-  SP_PCT, SpecialFormula, buffToggle, ca, commonCrit, currentSp, effectId, npcTerms, per, st, ta, wmod,
+  SP_PCT, SpecialFormula, buffToggle, ca, commonCrit, currentSp, effectId, learned, npcTerms, per, st, ta, wmod,
 } from './common';
 
 /** Pierce lands one hit per size step: Medium 2, Large 3, Small 1 (DC:9018). */
@@ -13,6 +13,17 @@ const physical = (script: string, label: string, raw: SpecialFormula['raw'], fle
 const SPHERES: StateInput = {
   key: 'spheres', label: 'Spirit spheres', kind: 'number', min: 0, max: 5, default: 0,
   note: 'Stacks of buff 1525; each above 2 adds 15% (max 3)',
+};
+
+/** Learning Potion: +2% ratio per level for the two acid skills (DC:12330, 12537). */
+const learningPotion = (ctx: FormulaContext) => 1 + 0.02 * learned(ctx, 620107);
+/** Refine +15 weapon multiplier of the acid skills; no such gear = 1 (DC:12342, 12592). */
+const acidGear = (ctx: FormulaContext) => pct(ctx.attacker.fightTemp?.['EQUIP_AEDZC_REFINE15_DAMUP_SNAPSHOT'] ?? 0) || 1;
+/** Unstable Research widens the random roll: -5% -1% per level at the low end, +5% +5% per level at the high end (DC:12544). */
+const unstableRoll = (ctx: FormulaContext, F: number) => {
+  const lv = learned(ctx, 620203);
+  const low = -0.05 - 0.01 * lv, high = 0.05 + 0.05 * lv;
+  return lv ? ((F - 0.97) / 0.06) * (high - low + 0.06) + 0.97 + low : F;
 };
 
 /** Scripts that end in the generic PhysicalSkillCalc arithmetic once buff/equip-only terms are 0. */
@@ -50,7 +61,6 @@ const FALCON_MARKS: StateInput = {
  * Steel Crow ATKper = 700 x level and Burst Claw CriDam = 500 + 200 x level (passive-skills data).
  */
 const falcon = (script: string, label: string, sonic: boolean) => {
-  const learned = (ctx: FormulaContext, id: number) => ctx.attacker.skillLevels?.[id] ?? 0;
   const mark = (ctx: FormulaContext) => ctx.attacker.fightTemp?.['EQUIP_WLEDJY_JL15MARK'] ?? 0;
   return new SpecialFormula({
     script, label, kind: 'physical', flee: 'none', canCrit: true,
@@ -94,8 +104,7 @@ const falcon = (script: string, label: string, sonic: boolean) => {
 const holyCross = (script: string, withDef: boolean) =>
   physical(script, 'Holy Cross', (m, s, F, ctx) => {
     const p = ctx.attacker.weaponType === 5 ? 2 * s.skillPer : s.skillPer;
-    const core = (2 * m.atk + m.weaponAtk * wmod(m)) * p * (withDef ? m.def : 1) * m.npc;
-    return Math.max(core, 0) * F + s.skillNum * F + m.additionalAtk;
+    return physicalTotal({ ...m, def: withDef ? m.def : 1, defFlat: 0 }, per(s, p), F);
   });
 
 export const PHYSICAL_FORMULAS: readonly SpecialFormula[] = [
@@ -157,19 +166,22 @@ export const PHYSICAL_FORMULAS: readonly SpecialFormula[] = [
     const swap = Math.max(1 + (deepen + mdeepen) / 2 - relief, 0.1) / Math.max(1 + deepen - relief, 0.1);
     return damage * swap * (ctx.pvp ? 0.5 : 1);
   }),
-  /** DC:11994 Acid Terror: skipped skill 620107 ratio bonus and EQUIP_AEDZC multiplier. */
-  generic('QiangSuanGongJi', 'Acid Terror'),
+  /** DC:12316 Acid Terror. */
+  physical('QiangSuanGongJi', 'Acid Terror', (m, s, F, ctx) =>
+    physicalTotal(m, per(s, s.skillPer * learningPotion(ctx)), F) * acidGear(ctx)),
   /** DC:12197 Acid Demonstration: target VIT and caster STR scale the whole ATK; magic PvP chain. */
   new SpecialFormula({
     script: 'QiangSuanHuoYanPingHMT', label: 'Acid Demonstration', kind: 'magic', flee: 'none',
     raw: (m, s, F, ctx) => {
-      // segment 1 needs belluz 7510 (buff 62622); skipped: skill 620107 ratio, skill 620203 float remap
+      // segment 1 needs belluz 7510 (buff 62622)
       if (ctx.segment > 0) return 0;
       const vitpara = ctx.config['vitpara'];
       const vitPara = vitpara ? 1 + ta(ctx, Attr.VIT_FINAL) / vitpara : 1;
-      const p = ctx.skill.id === 620216 ? s.skillPer + Math.min(ca(ctx, Attr.STR_FINAL) / 100, 3) : s.skillPer;
+      const base = s.skillPer * learningPotion(ctx);
+      const p = ctx.skill.id === 620216 ? base + Math.min(ca(ctx, Attr.STR_FINAL) / 100, 3) : base;
+      const roll = unstableRoll(ctx, F);
       const core = (2 * m.atk + m.weaponAtk) * vitPara * wmod(m) * p * m.def * m.npc - m.defFlat;
-      return Math.max(core, 0) * F + s.skillNum * F + m.additionalAtk;
+      return (Math.max(core, 0) * roll + s.skillNum * roll + m.additionalAtk) * acidGear(ctx);
     },
   }),
   /** DC:12308 Demonic Fire: parts 1-2 deal damage, part 0 none, part 3 needs belluz 7510 (buff 62622). */
@@ -177,9 +189,10 @@ export const PHYSICAL_FORMULAS: readonly SpecialFormula[] = [
     ctx.segment === 1 || ctx.segment === 2 ? physicalTotal(m, s, F) : 0, 'none'),
   /** DC:9618 Asura Strike: ratio x (160 + current SP / 20) / 10, no DEF%, soft DEF subtracted. */
   physical('AsuraStrikeHMT', 'Asura Strike', (m, s, F, ctx) => {
-    // skipped: SKILL_SKILLPER_ADD fight temp and buffs 72481/72482 vs shields
-    const p = ((160 + currentSp(ctx) / 20) * s.skillPer) / 10;
-    return Math.max((2 * m.atk + m.weaponAtk * wmod(m)) * p * m.npc - m.defFlat, 0) * F + s.skillNum * F + m.additionalAtk;
+    // skipped: buffs 72481/72482 vs shields
+    const add = pct(ctx.attacker.fightTemp?.['SKILL_SKILLPER_ADD_SNAPSHOT'] ?? 0);
+    const p = ((160 + add + currentSp(ctx) / 20) * s.skillPer) / 10;
+    return physicalTotal({ ...m, def: 1 }, per(s, p), F);
   }, 'none', [SP_PCT]),
   /** DC:13409 Cart Spurt: skipped EQUIP_BKZF cart-weight flat damage. */
   generic('CarSkill3Turn', 'Cart Spurt'),
@@ -189,9 +202,10 @@ export const PHYSICAL_FORMULAS: readonly SpecialFormula[] = [
   generic('QianCeHuaPhysicalSkillCalc', 'Front Slide'),
   /** DC:2654 Envenom: flat x (min(45, BaseLv) - 10) + 50, only element and soft DEF apply. */
   physical('StableElementDamage', 'Envenom', (m, s, F, ctx) => {
-    // skipped: SKILL_SKILLNUM_ADD fight temp
-    const num = s.skillNum * (Math.min(45, ctx.attacker.level) - 10) + 50;
-    return Math.max(num * m.element * Math.max(m.elementBonus, 0.1) - m.defFlat, 0) * F + m.additionalAtk;
+    // the gear flat damage is not multiplied by the level and has no random roll
+    const add = ctx.attacker.fightTemp?.['SKILL_SKILLNUM_ADD_SNAPSHOT'] ?? 0;
+    const num = (s.skillNum - add) * (Math.min(45, ctx.attacker.level) - 10) + 50;
+    return Math.max(num * m.element * Math.max(m.elementBonus, 0.1) - m.defFlat, 0) * F + m.additionalAtk + add;
   }),
   /** DC:4048 Smite (Novice): flat damage x race table (0 vs race 10), no float, no PvP chain. */
   new SpecialFormula({

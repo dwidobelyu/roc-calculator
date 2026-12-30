@@ -1,5 +1,5 @@
 import { Component, computed, input, model } from '@angular/core';
-import { StateInput, resolveFormula } from '../../core/engine/damage/damage-formulas';
+import { StateInput, inputsFor, resolveFormula } from '../../core/engine/damage/damage-formulas';
 import { jobLineIds } from '../../core/engine/equipment-rules';
 import { SkillEntry } from '../../core/models/master-data.models';
 import { Catalog } from '../../core/services/catalog.service';
@@ -23,6 +23,10 @@ export interface ActionState {
   procs: boolean;
 }
 
+export const EMPTY_ACTION: ActionState = {
+  skillId: null, level: 1, segment: 'all', attackerCount: 1, allSkills: false, targetHp: null, state: {}, procs: false,
+};
+
 /** Choose the attack: normal attack or a damaging skill, its level and which damage segment to compute. */
 @Component({
   selector: 'app-action-picker',
@@ -40,10 +44,12 @@ export interface ActionState {
         <input type="checkbox" [checked]="state().allSkills" (change)="patch({ allSkills: $any($event.target).checked })" />
         Include skills of every job and monster
       </label>
-      <label class="check">
-        <input type="checkbox" [checked]="state().procs" (change)="patch({ procs: $any($event.target).checked })" />
-        Add card and gear procs (chance x effect, expected value)
-      </label>
+      @if (procsAvailable()) {
+        <label class="check">
+          <input type="checkbox" [checked]="state().procs" (change)="patch({ procs: $any($event.target).checked })" />
+          Add card and gear procs (chance x effect, expected value)
+        </label>
+      }
     }
     @if (skill(); as s) {
       <details class="panel">
@@ -103,6 +109,8 @@ export class ActionPicker {
   readonly state = model.required<ActionState>();
   /** Restrict the list to these skills (e.g. a monster attacker's own skills); null = the job's skills. */
   readonly skillIds = input<number[] | null>(null);
+  /** Card and gear procs are your character's; hide the option when someone else attacks. */
+  readonly procsAvailable = input(true);
 
   private readonly damaging = computed(() =>
     this.catalog().skills.filter((s) => !s.passive && s.levels.some((l) => resolveFormula(l.script, s.damageType).formula)),
@@ -140,7 +148,7 @@ export class ActionPicker {
     const s = this.skill();
     const lv = s?.levels.find((l) => l.level === this.state().level);
     if (!s || !lv) return [];
-    const inputs = resolveFormula(lv.script, s.damageType).formula?.stateInputs ?? [];
+    const inputs = inputsFor(resolveFormula(lv.script, s.damageType).formula, s.id);
     return [...new Map(inputs.map((i) => [i.key, i])).values()];
   });
 

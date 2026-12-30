@@ -1,6 +1,6 @@
 import { Attr, pct } from '../../../models/attr';
 import { DamageModifiers } from '../damage-modifiers';
-import { DamageFormula, FormulaContext, SkillInput, StateInput } from '../formula';
+import { DamageFormula, FormulaContext, GlobalFactorsOf, SkillInput, StateInput, physicalTotal } from '../formula';
 
 type Raw = DamageFormula['raw'];
 
@@ -17,6 +17,7 @@ export class SpecialFormula implements DamageFormula {
   readonly hitCount?: (ctx: FormulaContext) => number;
   readonly stateInputs?: readonly StateInput[];
   readonly critMultiplier?: (m: DamageModifiers, ctx: FormulaContext) => number;
+  readonly globalFactors?: GlobalFactorsOf;
 
   constructor(d: {
     script: string;
@@ -30,6 +31,7 @@ export class SpecialFormula implements DamageFormula {
     hitCount?: (ctx: FormulaContext) => number;
     state?: readonly StateInput[];
     critMultiplier?: (m: DamageModifiers, ctx: FormulaContext) => number;
+    factors?: GlobalFactorsOf;
   }) {
     this.script = d.script;
     this.label = d.label;
@@ -41,6 +43,7 @@ export class SpecialFormula implements DamageFormula {
     if (d.critChance) this.critChance = d.critChance;
     if (d.hitCount) this.hitCount = d.hitCount;
     if (d.state) this.stateInputs = d.state;
+    if (d.factors) this.globalFactors = d.factors;
     if (d.critMultiplier) this.critMultiplier = d.critMultiplier;
   }
 }
@@ -65,6 +68,18 @@ export const magicMod = (m: DamageModifiers): number =>
 export const stalkerSwap = (m: DamageModifiers, ctx: FormulaContext): DamageModifiers =>
   ctx.attacker.job === 5202 || ctx.attacker.job === 5203
     ? { ...m, matk: m.atk, weaponMatk: m.weaponAtk, wuqiMatk: m.wuqiAtk } : m;
+
+/** Spells that switch to ATK in the two generic magic scripts when a Stalker casts them (DC:2306, 2499). */
+const COPIED_SPELLS: readonly number[] = [400002, 410104, 420105, 520236, 520242, 520262, 410116];
+export const copiedSpell = (m: DamageModifiers, ctx: FormulaContext): DamageModifiers =>
+  COPIED_SPELLS.includes(ctx.skill.id) ? stalkerSwap(m, ctx) : m;
+
+/** Learned level of a passive (caster:GetSkillInfo(id)), 0 when not learned. */
+export const learned = (ctx: FormulaContext, id: number): number => ctx.attacker.skillLevels?.[id] ?? 0;
+
+/** Skill damage x (1 + rate) with the flat PDMG Bonus left out of the raise, as Sonic Blow and Red Cut do it. */
+export const raisedTotal = (m: DamageModifiers, s: SkillInput, F: number, rate: number): number =>
+  physicalTotal({ ...m, additionalAtk: m.additionalAtk / (1 + rate) }, s, F) * (1 + rate);
 
 /** Splits npc_dam_final and the four caster/target up/down terms that buildModifiers folds into m.npc. */
 export function npcTerms(m: DamageModifiers, ctx: FormulaContext) {

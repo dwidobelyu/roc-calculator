@@ -3,6 +3,15 @@ import { PlayerBuild, emptyBuild } from '../models/build.models';
 
 const KEY = 'roc-calculator.builds';
 
+/** A stored build with the fields and equipment slots added after it was made filled in. */
+export function completeBuild(saved: PlayerBuild): PlayerBuild {
+  const base = emptyBuild();
+  // builds saved before pet slots had one active pet: it becomes deployed slot 1
+  const old = (saved as { pet?: PlayerBuild['pets']['deployed'][number] }).pet ?? null;
+  const pets = saved.pets ?? { ...base.pets, deployed: [old, ...base.pets.deployed.slice(1)] };
+  return { ...base, ...saved, pets, equipment: base.equipment.map((slot, i) => saved.equipment?.[i] ?? slot) };
+}
+
 /** Named builds saved in this browser only (localStorage). Never required for the calculator to work. */
 @Injectable({ providedIn: 'root' })
 export class BuildStorageService {
@@ -19,14 +28,7 @@ export class BuildStorageService {
 
   get(name: string): PlayerBuild | undefined {
     const b = this.builds().find((x) => x.name === name);
-    if (!b) return undefined;
-    // fill fields and equipment slots added after the build was saved
-    const base = emptyBuild();
-    const saved = structuredClone(b);
-    // builds saved before pet slots had one active pet: it becomes deployed slot 1
-    const old = (saved as { pet?: PlayerBuild['pets']['deployed'][number] }).pet ?? null;
-    const pets = saved.pets ?? { ...base.pets, deployed: [old, ...base.pets.deployed.slice(1)] };
-    return { ...base, ...saved, pets, equipment: base.equipment.map((slot, i) => saved.equipment?.[i] ?? slot) };
+    return b && completeBuild(structuredClone(b));
   }
 
   /** A build file (as written by Export) saved under its own name; null when the text is not a build. */

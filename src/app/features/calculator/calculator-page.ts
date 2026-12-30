@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { monsterCombatant, petCombatant, playerCombatant, wornEffects } from '../../core/engine/combatant-factory';
 import { resolveFormula } from '../../core/engine/damage/damage-formulas';
 import { expectedProcAttrs, expectedProcSkills, procRatesFor, procViews, procsFor } from '../../core/engine/procs';
@@ -9,76 +9,104 @@ import { PlayerBuild, emptyBuild } from '../../core/models/build.models';
 import { Combatant } from '../../core/models/combat.models';
 import { CatalogService } from '../../core/services/catalog.service';
 import { LoadState } from '../../shared/components/load-state';
-import { ActionPicker, ActionState } from './action-picker';
+import { ActionPicker, ActionState, EMPTY_ACTION } from './action-picker';
 import { BuildEditor } from './build-editor';
-import { MonsterTarget, MonsterTargetState } from './monster-target';
+import { EMPTY_MONSTER, MonsterTarget, MonsterTargetState } from './monster-target';
 import { ProcCastView, ProcPanel } from './proc-panel';
+import { DamageStepsPanel } from './damage-steps-panel';
+import { GameCheckPanel } from './game-check-panel';
 import { ResultPanel } from './result-panel';
+import { decodeFight, encodeFight } from './share-link';
 import { TimingPanel } from './timing-panel';
 
-type TargetMode = 'monster' | 'player';
-/** 'player' = the Target column's player build attacks Your build (PvP damage taken). */
-type AttackerMode = 'build' | 'pet' | 'monster' | 'player';
+type Opponent = 'monster' | 'player';
+type AttackWith = 'build' | 'pet';
+
+/** The four fights the calculator covers: who attacks whom. The opponent column holds the monster or the other player. */
+interface Scenario {
+  id: string;
+  label: string;
+  opponent: Opponent;
+  youAttack: boolean;
+}
+const SCENARIOS: readonly Scenario[] = [
+  { id: 'you-monster', label: 'You attack a monster', opponent: 'monster', youAttack: true },
+  { id: 'monster-you', label: 'A monster attacks you', opponent: 'monster', youAttack: false },
+  { id: 'you-player', label: 'You attack a player', opponent: 'player', youAttack: true },
+  { id: 'player-you', label: 'A player attacks you', opponent: 'player', youAttack: false },
+];
 
 @Component({
   selector: 'app-calculator-page',
-  imports: [ActionPicker, BuildEditor, DecimalPipe, LoadState, MonsterTarget, ProcPanel, ResultPanel, TimingPanel],
+  imports: [ActionPicker, BuildEditor, DamageStepsPanel, DecimalPipe, GameCheckPanel, LoadState, MonsterTarget, ProcPanel, ResultPanel, TimingPanel],
   template: `
     @if (catalogService.current(); as cat) {
+      <section class="scenario-bar" aria-labelledby="scenario-h">
+        <h2 id="scenario-h" class="sub-head">Who attacks whom</h2>
+        <div class="segmented" role="radiogroup" aria-labelledby="scenario-h">
+          @for (s of scenarios; track s.id) {
+            <label class="segment">
+              <input type="radio" name="scenario" [value]="s.id" [checked]="scenario().id === s.id" (change)="setScenario(s)" />
+              <span>{{ s.label }}</span>
+            </label>
+          }
+        </div>
+        @if (scenario().youAttack) {
+          <span class="sub-head" id="attack-with-h">Attack with</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="attack-with-h">
+            @for (w of attackWithModes; track w.value) {
+              <label class="segment">
+                <input type="radio" name="attack-with" [value]="w.value" [checked]="attackWith() === w.value" (change)="setAttackWith(w.value)" />
+                <span>{{ w.label }}</span>
+              </label>
+            }
+          </div>
+        }
+        <button type="button" class="button ghost" (click)="share()">Copy share link</button>
+      </section>
+      <p class="small muted status-line" role="status">{{ shareStatus() }}</p>
+      @if (uncopiedLink(); as link) {
+        <label class="field share-link">
+          <span class="field-label">Share link</span>
+          <input type="text" readonly [value]="link" (focus)="$any($event.target).select()" />
+        </label>
+      }
+
       <!-- "paired": two player builds share grid rows, so each section sits level with its counterpart -->
-      <div class="columns" [class.paired]="targetPlayerShown()">
-        <section class="column build-column" aria-labelledby="attacker-h">
-          <div class="column-head"><h2 id="attacker-h">Your build</h2></div>
+      <div class="columns" [class.paired]="scenario().opponent === 'player'">
+        <section class="column build-column" aria-labelledby="you-h">
+          <div class="column-head">
+            <h2 id="you-h">You</h2>
+            <span class="role">{{ scenario().youAttack ? (attackWith() === 'pet' ? 'attacks with your pet' : 'attacker') : 'defender' }}</span>
+          </div>
           <app-build-editor [catalog]="cat" [combatant]="ownBuild()!" [(build)]="attackerBuild" />
         </section>
 
-        <section class="column build-column" aria-labelledby="target-h">
+        <section class="column build-column" aria-labelledby="opponent-h">
           <div class="column-head">
-            <h2 id="target-h">Target</h2>
-            <div class="segmented" role="radiogroup" aria-label="Target type">
-              @for (m of modes; track m.value) {
-                <label class="segment">
-                  <input type="radio" name="target-mode" [value]="m.value" [checked]="targetMode() === m.value"
-                    (change)="targetMode.set(m.value)" />
-                  <span>{{ m.label }}</span>
-                </label>
-              }
-            </div>
+            <h2 id="opponent-h">{{ scenario().opponent === 'monster' ? 'Monster' : 'Opponent player' }}</h2>
+            <span class="role">{{ scenario().youAttack ? 'defender' : 'attacker' }}</span>
           </div>
-          @if (attackerMode() === 'monster') {
-            <p class="note">A monster is attacking, so the target is <strong>Your build</strong>. Switch the attacker back to
-              "Your build" in Attack to pick a target here.</p>
-          } @else if (attackerMode() === 'player') {
-            <p class="note">This player attacks <strong>Your build</strong>: the result shows the damage you take from them.</p>
-            <app-build-editor [catalog]="cat" [combatant]="attackerBase()!" [(build)]="targetBuild" />
-          } @else if (targetMode() === 'monster') {
-            <app-monster-target [catalog]="cat" [combatant]="targetBase()" [(state)]="monsterState" />
+          @if (scenario().opponent === 'monster') {
+            <app-monster-target [catalog]="cat" [combatant]="opponentUnit()" [(state)]="monsterState" />
           } @else {
-            <app-build-editor [catalog]="cat" [combatant]="targetBase()!" [(build)]="targetBuild" />
+            <app-build-editor [catalog]="cat" [combatant]="opponentUnit()!" [(build)]="targetBuild" />
           }
         </section>
 
         <section class="column result-column" aria-labelledby="action-h">
           <div class="sticky">
-            <div class="column-head">
-              <h2 id="action-h">Attack</h2>
-              <div class="segmented" role="radiogroup" aria-label="Attacker">
-                @for (m of attackerModes; track m.value) {
-                  <label class="segment">
-                    <input type="radio" name="attacker-mode" [value]="m.value" [checked]="attackerMode() === m.value"
-                      (change)="setAttackerMode(m.value)" />
-                    <span>{{ m.label }}</span>
-                  </label>
-                }
-              </div>
-            </div>
-            @if (attackerMode() === 'monster') {
-              <app-monster-target [catalog]="cat" [combatant]="attackerBase()" [(state)]="attackerMonster" />
-            }
-            <app-action-picker [catalog]="cat" [jobId]="attackerMode() === 'player' ? targetBuild().jobId : attackerBuild().jobId" [skillIds]="attackerSkillIds()"
-              [(state)]="action" />
+            <div class="column-head"><h2 id="action-h">Damage</h2></div>
+            <p class="matchup">
+              <strong>{{ attackerName() }}</strong> attacks <strong>{{ targetName() }}</strong>
+            </p>
+            <app-action-picker [catalog]="cat" [jobId]="attackerJobId()" [skillIds]="attackerSkillIds()"
+              [procsAvailable]="youAttackWithBuild()" [(state)]="action" />
             @if (result(); as r) {
               <app-result-panel [result]="r" />
+              <app-damage-steps-panel [result]="r" />
+              <app-game-check-panel [result]="r" [attacker]="attacker()!" [target]="target()!" [attackerName]="attackerName()"
+                [targetName]="targetName()" [skill]="pickedName()" [procs]="!!procs()" />
               @if (timing(); as t) {
                 <app-timing-panel [timing]="t" />
               }
@@ -96,7 +124,7 @@ type AttackerMode = 'build' | 'pet' | 'monster' | 'player';
       @if (result(); as r) {
         <div class="result-bar">
           <p class="result-bar-text">
-            <span class="small muted">{{ pickedName() }}</span>
+            <span class="small muted">{{ attackerName() }} on {{ targetName() }}: {{ pickedName() }}</span>
             <strong class="num">{{ r.normal.min | number }} to {{ r.normal.max | number }}</strong>
             @if (timing(); as t) { <span class="small">{{ t.dps | number: '1.0-0' }} DPS</span> }
           </p>
@@ -114,78 +142,148 @@ export class CalculatorPage {
   /** Query parameter "monster" (bound by the router): a monster id to use as the target. */
   readonly monster = input<string | undefined>();
 
+  /** Query parameter "share" (bound by the router): a fight packed by the share button. */
+  readonly shared = input<string | undefined>(undefined, { alias: 'share' });
+  protected readonly shareStatus = signal('');
+  /** The link when the browser did not allow copying it, shown so the user can copy it by hand. */
+  protected readonly uncopiedLink = signal('');
+
   constructor() {
+    effect(() => {
+      const text = this.shared();
+      if (text) void this.openShared(text);
+    });
     effect(() => {
       const id = Number(this.monster());
       if (!id) return;
-      this.monsterState.update((s) => ({ ...s, monsterId: id }));
-      this.targetMode.set('monster');
-      this.setAttackerMode('build');
+      // only the query parameter may re-run this; the setters read the scenario signals
+      untracked(() => {
+        this.monsterState.update((s) => ({ ...s, monsterId: id }));
+        this.setScenario(SCENARIOS[0]);
+        this.setAttackWith('build');
+      });
     });
   }
 
-  protected readonly modes: { value: TargetMode; label: string }[] = [
-    { value: 'monster', label: 'Monster' },
-    { value: 'player', label: 'Player' },
+  protected readonly scenarios = SCENARIOS;
+  protected readonly attackWithModes: { value: AttackWith; label: string }[] = [
+    { value: 'build', label: 'With your character' },
+    { value: 'pet', label: 'With your pet' },
   ];
   protected readonly attackerBuild = signal<PlayerBuild>(emptyBuild('My build'));
-  protected readonly targetBuild = signal<PlayerBuild>(emptyBuild('Target player'));
-  protected readonly targetMode = signal<TargetMode>('monster');
-  protected readonly monsterState = signal<MonsterTargetState>({ monsterId: null, sources: {}, extraAttrs: [] });
-  protected readonly action = signal<ActionState>({
-    skillId: null, level: 1, segment: 'all', attackerCount: 1, allSkills: false, targetHp: null, state: {}, procs: false,
-  });
-  protected readonly attackerModes: { value: AttackerMode; label: string }[] = [
-    { value: 'build', label: 'Your build' },
-    { value: 'pet', label: 'Your pet' },
-    { value: 'monster', label: 'A monster' },
-    { value: 'player', label: 'Target player' },
-  ];
-  protected readonly attackerMode = signal<AttackerMode>('build');
-  protected readonly attackerMonster = signal<MonsterTargetState>({ monsterId: null, sources: {}, extraAttrs: [] });
+  protected readonly targetBuild = signal<PlayerBuild>(emptyBuild('Opponent'));
+  protected readonly scenario = signal<Scenario>(SCENARIOS[0]);
+  protected readonly attackWith = signal<AttackWith>('build');
+  /** The monster of the opponent column; the same monster whether it attacks or is attacked. */
+  protected readonly monsterState = signal<MonsterTargetState>(EMPTY_MONSTER);
+  protected readonly action = signal<ActionState>(EMPTY_ACTION);
 
-  /** Your build as a unit; it attacks, or it is the target when a monster attacks. */
+  /** Your character attacks the opponent (not your pet, not the opponent attacking you); procs apply only then. */
+  protected readonly youAttackWithBuild = computed(() => this.scenario().youAttack && this.attackWith() === 'build');
+
+  /** Your build as a unit. */
   protected readonly ownBuild = computed(() => {
     const cat = this.catalog();
     return cat ? playerCombatant(this.attackerBuild(), cat).combatant : null;
   });
 
+  /** The monster or the other player, whichever side it is on. */
+  protected readonly opponentUnit = computed((): Combatant | null => {
+    const cat = this.catalog();
+    if (!cat) return null;
+    return this.scenario().opponent === 'player' ? playerCombatant(this.targetBuild(), cat).combatant : this.monsterUnit(this.monsterState());
+  });
+
   protected readonly attackerBase = computed((): Combatant | null => {
     const cat = this.catalog();
-    if (this.attackerMode() === 'monster') return this.monsterUnit(this.attackerMonster());
-    if (this.attackerMode() === 'pet') return cat ? petCombatant(this.attackerBuild(), cat) : null;
-    if (this.attackerMode() === 'player') return cat ? playerCombatant(this.targetBuild(), cat).combatant : null;
+    if (!this.scenario().youAttack) return this.opponentUnit();
+    if (this.attackWith() === 'pet') return cat ? petCombatant(this.attackerBuild(), cat) : null;
     return this.ownBuild();
   });
 
-  protected readonly targetBase = computed((): Combatant | null => {
-    const cat = this.catalog();
-    if (!cat) return null;
-    if (this.attackerMode() === 'monster' || this.attackerMode() === 'player') return this.ownBuild();
-    if (this.targetMode() === 'player') return playerCombatant(this.targetBuild(), cat).combatant;
-    return this.monsterUnit(this.monsterState());
-  });
+  protected readonly targetBase = computed(() => (this.scenario().youAttack ? this.opponentUnit() : this.ownBuild()));
 
-  /** A monster attacker can only use its own skills. */
+  private readonly ownName = computed(() => this.attackerBuild().name.trim() || 'Your character');
+  private readonly opponentName = computed(() => {
+    if (this.scenario().opponent === 'player') return this.targetBuild().name.trim() || 'the opponent';
+    return this.catalog()?.monsterById.get(this.monsterState().monsterId ?? -1)?.name ?? 'the monster';
+  });
+  protected readonly attackerName = computed(() => {
+    if (!this.scenario().youAttack) return this.opponentName();
+    if (this.attackWith() === 'build') return this.ownName();
+    const petId = this.attackerBuild().pets?.deployed[0]?.petId;
+    return this.catalog()?.pets.find((p) => p.id === petId)?.name ?? 'Your pet';
+  });
+  protected readonly targetName = computed(() => (this.scenario().youAttack ? this.opponentName() : this.ownName()));
+
+  /** The job whose skills the attacker offers: the other player's when they attack you. */
+  protected readonly attackerJobId = computed(() =>
+    !this.scenario().youAttack && this.scenario().opponent === 'player' ? this.targetBuild().jobId : this.attackerBuild().jobId);
+
+  /** Pets and monsters can only use their own skills; null = the job's skills. */
   protected readonly attackerSkillIds = computed(() => {
-    if (this.attackerMode() === 'pet') {
+    if (this.scenario().youAttack && this.attackWith() === 'pet') {
       const petId = this.attackerBuild().pets?.deployed[0]?.petId;
       return petId == null ? [] : (this.catalog()?.skills ?? []).filter((s) => s.petIds?.includes(petId)).map((s) => s.id);
     }
-    if (this.attackerMode() !== 'monster') return null;
-    const m = this.catalog()?.monsterById.get(this.attackerMonster().monsterId ?? -1);
+    if (this.scenario().youAttack || this.scenario().opponent !== 'monster') return null;
+    const m = this.catalog()?.monsterById.get(this.monsterState().monsterId ?? -1);
     return m ? m.skills.map((s) => s.id) : [];
   });
 
-  /** Both columns hold a player build, so their sections line up. */
-  protected readonly targetPlayerShown = computed(() =>
-    this.attackerMode() === 'player' || (this.targetMode() === 'player' && this.attackerMode() !== 'monster'));
+  protected async share(): Promise<void> {
+    const vsPlayer = this.scenario().opponent === 'player';
+    const text = await encodeFight({
+      scenario: this.scenario().id,
+      attackWith: this.attackWith(),
+      you: this.attackerBuild(),
+      player: vsPlayer ? this.targetBuild() : null,
+      monster: vsPlayer ? null : this.monsterState(),
+      action: this.action(),
+    });
+    const link = `${location.origin}${location.pathname}#/?share=${text}`;
+    const holds = `your build, the ${vsPlayer ? 'opponent player' : 'monster'} and the chosen skill`;
+    try {
+      await navigator.clipboard.writeText(link); // missing on plain http addresses other than localhost
+      this.uncopiedLink.set('');
+      this.shareStatus.set(`Link copied. It holds ${holds} as they are now.`);
+    } catch {
+      this.uncopiedLink.set(link);
+      this.shareStatus.set(`The browser did not allow copying. Copy the link below; it holds ${holds} as they are now.`);
+    }
+  }
 
-  protected setAttackerMode(mode: AttackerMode): void {
-    this.attackerMode.set(mode);
-    // the attacking player is the Target column's player build
-    if (mode === 'player') this.targetMode.set('player');
-    this.action.update((a) => ({ ...a, skillId: null }));
+  private async openShared(text: string): Promise<void> {
+    const f = await decodeFight(text);
+    if (!f) {
+      this.shareStatus.set('This share link is incomplete or damaged. Ask for the whole link again.');
+      return;
+    }
+    this.attackerBuild.set(f.you);
+    if (f.player) this.targetBuild.set(f.player);
+    if (f.monster) this.monsterState.set(f.monster);
+    this.scenario.set(SCENARIOS.find((s) => s.id === f.scenario) ?? SCENARIOS[0]);
+    this.attackWith.set(f.attackWith === 'pet' ? 'pet' : 'build');
+    this.action.set(f.action);
+    this.shareStatus.set(`Opened a shared fight: ${this.attackerName()} attacks ${this.targetName()}.`);
+  }
+
+  /** A new attacker has other skills, so the picked skill is cleared when the attacker changes. */
+  protected setScenario(s: Scenario): void {
+    const before = this.attackerKey();
+    this.scenario.set(s);
+    if (this.attackerKey() !== before) this.action.update((a) => ({ ...a, skillId: null }));
+  }
+
+  protected setAttackWith(w: AttackWith): void {
+    const before = this.attackerKey();
+    this.attackWith.set(w);
+    if (this.attackerKey() !== before) this.action.update((a) => ({ ...a, skillId: null }));
+  }
+
+  private attackerKey(): string {
+    const s = this.scenario();
+    return s.youAttack ? `you-${this.attackWith()}` : s.opponent;
   }
 
   private monsterUnit(st: MonsterTargetState): Combatant | null {
@@ -226,7 +324,7 @@ export class CalculatorPage {
   /** Expected proc effects of your build's cards and gear under the current action. */
   protected readonly procs = computed(() => {
     const cat = this.catalog(), base = this.base(), p = this.picked();
-    if (!cat || !base || !p || !this.action().procs || this.attackerMode() !== 'build') return null;
+    if (!cat || !base || !p || !this.action().procs || !this.youAttackWithBuild()) return null;
     const worn = wornEffects(this.attackerBuild(), cat);
     const list = procsFor(worn.map((w) => w.effectId), cat.procById);
     if (!list.length) return { views: [], self: [], enemy: [], skills: [] };
@@ -249,7 +347,7 @@ export class CalculatorPage {
   protected readonly target = computed((): Combatant | null => {
     const cat = this.catalog(), pr = this.procs();
     if (!cat || !pr?.enemy.length) return this.targetBase();
-    if (this.targetMode() === 'player') {
+    if (this.scenario().opponent === 'player') {
       return playerCombatant(this.targetBuild(), cat, [{ label: 'Proc debuffs (expected value)', attrs: pr.enemy }]).combatant;
     }
     const st = this.monsterState();
@@ -277,10 +375,11 @@ export class CalculatorPage {
   });
 
   protected readonly emptyReason = computed(() => {
+    const where = this.scenario().opponent === 'monster' ? 'Monster' : 'Opponent player';
     if (!this.attacker()) {
-      return this.attackerMode() === 'pet' ? 'Pick a pet in Your build > Pets, deployed slot 1.' : 'Pick the attacking monster.';
+      return this.scenario().youAttack ? 'Pick a pet in You > Pets, deployed slot 1.' : `Pick the attacking monster in the ${where} column.`;
     }
-    if (!this.target()) return 'Pick a target to see the damage it takes.';
+    if (!this.target()) return `Pick the monster to attack in the ${where} column.`;
     if (this.action().skillId == null) return 'Pick an attack or skill.';
     return 'This skill level deals no direct damage (healing or utility script).';
   });

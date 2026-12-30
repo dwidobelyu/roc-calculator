@@ -15,6 +15,8 @@ export const MONSTER_SCRIPT_DOCS: Readonly<Record<string, ScriptDoc>> = {
   MixPerSkillCalc: { line: 2731, summary: `MixSkillCalc where the table flat becomes flat / 10000 x target max HP x race/size/element % bonuses (with the damage float and multiplier). ${NO_ROLL}` },
   PhysicalShareReal: { line: 2198, summary: 'Target max HP x max(1, skill ratio), split evenly over the targets hit. Ignores ATK, DEF, the float and the PvE/PvP multiplier.' },
   MonsterBoom: { line: 8397, summary: 'Self-destruct: target max HP x skill ratio x element table. Ignores ATK, DEF, the float and the PvE/PvP multiplier.' },
+  MonsterBoomYiJi: { line: 8507, summary: 'Same as MonsterBoom, but halved while the target has buff 39774.' },
+  MonsterBoomXiuLuoCheng: { line: 8576, summary: 'Target max HP x skill ratio. Ignores ATK, DEF, the element table, the float and the PvE/PvP multiplier.', skipped: 'Target buff 46015, which makes the hit lethal.' },
   YueYeMaoBoom: { line: 8431, summary: 'Same as MonsterBoom, but deals 0 while the target has buff 59502.' },
   FireBall: { line: 8118, summary: 'Fire Ball: generic magic without additional magic damage; the MATK part deals 75% beyond 1.5 m from the centre.', skipped: 'Damage suppress ratio (server value).' },
   HuoZhuGongJi: { line: 8284, summary: 'Summoned fire: (MATK + weapon MATK + table flat) x race/size/element % x element table x ratio x target-class bonus; no hard or soft MDEF.', skipped: 'Owner buff 67615 bonus and owner gear extra damage; the game deals nothing if the caster has no owner.' },

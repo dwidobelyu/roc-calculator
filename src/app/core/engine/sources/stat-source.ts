@@ -14,9 +14,15 @@ export interface StatOption {
   amountLabel: string;
   min: number;
   max: number;
+  /** Same name and effect as an earlier option: not offered in the picker, but saved builds that use it still work. */
+  duplicate?: boolean;
   /** Options with the same choice name are one select in the editor: picking one replaces the others. */
   choice?: string;
+  /** Bonuses the options of one set share: `amount` picks one, and two options never use the same (own bonus: amount = id or 0). */
+  shared?: readonly { amount: number; name: string; attrs: readonly StatBonus[] }[];
   resolve(amount: number): StatBonus[];
+  /** Bonuses that depend on the wearer's final attributes; `text` says so in the editor. */
+  scaled?: { text: string; resolve(stat: (attr: number) => number): StatBonus[] };
 }
 
 /**

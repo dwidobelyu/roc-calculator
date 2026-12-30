@@ -17,8 +17,8 @@ export const SCRIPT_DOCS: Readonly<Record<string, ScriptDoc>> = {
   ...MONSTER_SCRIPT_DOCS,
   // Generic
   CommonSkillCritCalc: { line: 1709, summary: `Normal attack. ${CORE}. Can crit (x1.5 x crit damage %). Uses the normal hit/flee roll.` },
-  PhysicalSkillCalc: { line: 1801, summary: `Physical skill. ${CORE}. Never crits; uses the skill hit/flee roll.` },
-  PhysicalSkillCalcCanCri: { line: 2072, summary: `Physical skill that can crit. ${CORE}. Crit chance = CRIT x cripara + cripro - target CRIT RES (PVEConfigData). Of the gear extra-damage rates only XJWW applies.` },
+  PhysicalSkillCalc: { line: 1801, summary: `Physical skill. ${CORE}. Never crits; uses the skill hit/flee roll. Cart Revolution and High Speed Cart Ram grow with the cart weight, Cart Ram also with STR; only part 2 of Raging Palm Strike deals damage.` },
+  PhysicalSkillCalcCanCri: { line: 2072, summary: `Physical skill that can crit. ${CORE}. Crit chance = CRIT x cripara + cripro - target CRIT RES (PVEConfigData). Concentrate Pierce adds max HP / 50000 (at most 6) to its ratio; R.I.P. gains up to x2 against a player with less DEX.` },
   PhysicalSkillCalcReal: { line: 2246, summary: 'Physical "true" damage: same core but ignores hard DEF, soft DEF and the PvE/PvP multiplier.' },
   MagicSkillCalc: { line: 2273, summary: 'Spell. (MATK + weapon MATK) x race/size/element % x element table x skill ratio x hard MDEF x target-class bonus, minus soft MDEF. No crit, no flee roll. Napalm Vulcan adds min(VIT, 200) / 100 to its ratio (game 1.2.3.153).' },
 
@@ -40,8 +40,8 @@ export const SCRIPT_DOCS: Readonly<Record<string, ScriptDoc>> = {
     line: 10309,
     summary: 'Soul Breaker as a spell (game 1.2.3.153): half of status ATK, weapon ATK and refine ATK join the MATK terms; skill ratio + min(INT / 100 + STR / 200, 2.5 + gear limit); then the spell formula with hard and soft MDEF.',
   },
-  QiangSuanGongJi: { line: 11994, summary: 'Acid Terror: generic physical.' },
-  QiangSuanHuoYanPingHMT: { line: 12197, summary: 'Acid Demonstration: (2 x ATK + weapon ATK) x (1 + target VIT / vitpara) x modifiers x ratio; magic multiplier chain.' },
+  QiangSuanGongJi: { line: 12316, summary: 'Acid Terror: generic physical; Learning Potion adds 2% ratio per level.' },
+  QiangSuanHuoYanPingHMT: { line: 12197, summary: 'Acid Demonstration: (2 x ATK + weapon ATK) x (1 + target VIT / vitpara) x modifiers x ratio; magic multiplier chain. Learning Potion adds 2% ratio per level and Unstable Research widens the random roll.' },
   EmohuoyanPhy: { line: 12308, summary: 'Demonic Fire: physical parts.', skipped: 'Only parts 2 and 3 are computed.' },
   AsuraStrikeHMT: { line: 9618, summary: 'Asura Strike: skill ratio x (160 + current SP / 20) / 10; ignores hard DEF, soft DEF still subtracted.', skipped: 'Shield bonus buffs 72481/72482.' },
   CarSkill3Turn: { line: 13409, summary: 'Cart Spurt: generic physical.' },
@@ -85,19 +85,19 @@ export const SCRIPT_DOCS: Readonly<Record<string, ScriptDoc>> = {
   HuangJiaWeiShiSkillCalcCri: { line: 13467, summary: 'Generic physical (Royal Guard); crit para 1 with buff 4203152.' },
   XiuLuoSkillCalcCri: { line: 13503, summary: 'Generic physical (Sura); crit para 1 with buff 4203137.', skipped: 'Per-stack ratio (its config param is not in the data).' },
   AnCiCalcCri: { line: 15820, summary: 'Generic physical; crit para 1 with buff 3218.' },
-  YinSuTouZhi: { line: 8683, summary: 'Sonic Blow: generic physical; crit chance from cripro / cripara.' },
-  ShenHongQieGe: { line: 8732, summary: 'Red Cut: generic physical; with buff 4102412 it can crit (cripro/cripara).', skipped: 'Its own crit multiplier 1.2 x (1 + 0.3 x crit damage); the generic one is shown.' },
+  YinSuTouZhi: { line: 8781, summary: 'Sonic Blow: generic physical raised by the Sonic Acceleration passive; crit chance from cripro / cripara.' },
+  ShenHongQieGe: { line: 8732, summary: 'Red Cut: generic physical raised by the Red Cut Precision passive; with buff 4102412 it can crit (cripro/cripara) for 1.2 x (1 + 0.3 x crit damage).', skipped: 'The Aura Blade buff and buff 3039.' },
   LieYingTuJi2: { line: 18276, summary: 'Falcon Assault: skill ratio + DEX x 0.15 (PvE) or a DEX-difference curve (PvP); crit pro 1, para 1.' },
   ZhaDanLaJiao: { line: 14856, summary: 'Chili Bomb: damage x buff 8502 stacks (+5 with buff 4203127) x 0.8; crits only with buff 8510.' },
 
   // Normal attacks
-  ErDaoLianJi: { line: 7897, summary: 'Thief-line normal attack: second hit at half weapon ATK.', skipped: 'Katar second hit needs Double Attack.' },
+  ErDaoLianJi: { line: 7897, summary: 'Thief-line normal attack at half weapon ATK; the second katar hit deals 2% per Double Attack level.', skipped: 'The chance of a double hit with daggers.' },
   CCErDaoLianJi: { line: 17901, summary: 'Novice normal attack.' },
   CrusaderCommonSkillCritCalcHMT: { line: 11727, summary: 'Crusader normal attack (generic normal attack core).' },
 
   // Pet
-  PetCommonPhyCrit: { line: 13857, summary: 'Pet physical: 2 x (status ATK x modifiers x ratio x DEF x target-class bonus); no weapon part, no soft DEF.' },
-  PetCommonMagCrit: { line: 13886, summary: 'Pet magic: 2 x (status MATK x modifiers x ratio x MDEF x target-class bonus); no weapon part, no soft MDEF.' },
+  PetCommonPhyCrit: { line: 13857, summary: 'Pet physical: 2 x (status ATK x modifiers x ratio x DEF x target-class bonus); no weapon part, no soft DEF. Pets have their own PvE/PvP multiplier (x0.7 against players).' },
+  PetCommonMagCrit: { line: 13886, summary: 'Pet magic: 2 x (status MATK x modifiers x ratio x MDEF x target-class bonus); no weapon part, no soft MDEF. Pets have their own PvE/PvP multiplier (x0.3 against players).' },
 };
 
 export interface ScriptInfo {

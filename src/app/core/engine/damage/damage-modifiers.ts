@@ -1,5 +1,6 @@
 import { Attr, ELEMENT_SLOT, SIZE_ATTRS, pct } from '../../models/attr';
 import { Combatant } from '../../models/combat.models';
+import type { CoreTrace } from './formula';
 import { ELEMENT_DAMAGE, PVP_DAM_CURVE, PVP_WEAPON_ATK_FACTOR, WEAPON_SIZE_DAMAGE } from '../combat-tables';
 
 /**
@@ -38,12 +39,11 @@ export interface DamageModifiers {
   floatMin: number;
   floatMax: number;
   critMultiplier: number;
-  /** TempAddDam (DC:1720-1841): extra damage from gear fight-temp rates, added before DEF. */
-  tempAddPhys?: number;
-  tempAddNormal?: number;
-  tempAddMagic?: number;
-  /** PhysicalSkillCalcCanCri adds only the XJWW term (DC:2114). */
-  tempAddCanCri?: number;
+  /** Gear rates this skill's script reads (see gear-damage.ts). */
+  gearPhys?: number;
+  gearMag?: number;
+  /** Set while explaining a result: the shared cores add what they used (see damage-steps.ts). */
+  trace?: CoreTrace[];
 }
 
 /** Element-damage snapshots that add to the element multiplier when it is already > 1 (DC:1190-1250). */
@@ -54,19 +54,25 @@ const ELEMENT_SNAPSHOTS: readonly [string, number, readonly number[]][] = [
   ['EQUIP_COMMON_GHOSSDAM_SNAPSHOT', 8, [8, 9]],
 ];
 
+/** InPvPScene for the attacker: a player or a player's pet against a player. */
+export const isPvp = (c: Combatant, t: Combatant): boolean => c.kind !== 'monster' && t.kind === 'player';
+
 export function buildModifiers(c: Combatant, t: Combatant, attackElement: number): DamageModifiers {
   const ca = c.attrs, ta = t.attrs;
-  const pvp = c.kind === 'player' && t.kind === 'player';
+  const pvp = isPvp(c, t);
 
   // weapon vs size, size and race damage % (DC:1107-1130)
-  const size = WEAPON_SIZE_DAMAGE[c.weaponType]?.[t.size] ?? 1;
+  const sizeTable = WEAPON_SIZE_DAMAGE[c.weaponType]?.[t.size] ?? 1;
+  // Weapon Perfection removes a share of the penalty (DC:1114-1118)
+  const size = sizeTable + (1 - sizeTable) * Math.min(pct(ca.get(Attr.SIZE_PENALTY_CUT)), 1);
   const sizeInc = pct(ca.get(SIZE_ATTRS[t.size][0])) - pct(ta.get(SIZE_ATTRS[c.size][1]));
   const ft = (k: string) => c.fightTemp?.[k] ?? 0;
   const race = pct(ca.get(Attr.RACE_DAM + t.race)) - pct(ta.get(Attr.RACE_RES + c.race)) + pct(ft('EQUIP_COMMEN_RACEADD_SNAPSHOT'));
 
   // element table with the PvP weakness dampener (DC:1132-1263)
   const v = ELEMENT_DAMAGE[attackElement]?.[t.element] ?? 1;
-  const ratio = pvp && v > 1 ? pct(ta.get(Attr.ELEMENT_RATIO)) : 0;
+  // PetCalculatorprocess (DC:13984) has no dampener
+  const ratio = pvp && c.kind === 'player' && v > 1 ? pct(ta.get(Attr.ELEMENT_RATIO)) : 0;
   let element = 1 + (v - 1) * Math.max(0.25, 1 - ratio);
   if (element > 1) {
     for (const [key, atkEl, defEls] of ELEMENT_SNAPSHOTS) {
@@ -117,18 +123,7 @@ export function buildModifiers(c: Combatant, t: Combatant, attackElement: number
   const floatMax = 1.03 + up;
   const floatMin = Math.min(0.97 + down, floatMax);
 
-  // TempAddDam: rate x (2 x status ATK + weapon ATK) or x (MATK + weapon MATK); MSAHQ has no /10000 in the Lua
-  const physBase = 2 * atk + wuqiAtk, magBase = matk + wuqiMatk;
-  const tempAddCanCri = pct(ft('XJWW_EXDAMRATE_SNAPSHOT')) * physBase;
-  const phys = pct(ft('EQUIP_MDTS_EXDAMRATE_SNAPSHOT')) * physBase + tempAddCanCri +
-    ft('EQUIP_MSAHQ_EXDAMRATE_SNAPSHOT') * magBase;
-  const tempAddPhys = phys + Math.max(0, pct(ft('EQUIP_ZHNS_EXDAMRATE')) - 4.5) * magBase;
-  const tempAddNormal = phys + pct(ft('EQUIP_WZHY_EXDAMRATE_SNAPSHOT')) * magBase + pct(ft('EQUIP_SCSZX_EXDAMRATE_SNAPSHOT')) * physBase;
-  const tempAddMagic = pct(ft('EQUIP_WZHY_EXDAMRATE_SNAPSHOT')) * magBase +
-    (pct(ft('EQUIP_SCSZX_EXDAMRATE_SNAPSHOT')) + pct(ft('XJWW_EXDAMRATE_SNAPSHOT'))) * physBase + ft('EQUIP_MSAHQ_EXDAMRATE_SNAPSHOT') * magBase;
-
   return {
-    tempAddPhys, tempAddNormal, tempAddMagic, tempAddCanCri,
     pvp, attackElement, atk, weaponAtk, wuqiAtk, size, sizeInc, race, element, elementBonus, def,
     defFlat: ta.get(Attr.BASE_DEF_FINAL), npc, matk, weaponMatk, wuqiMatk, mdef, mdefFlat: ta.get(Attr.BASE_MDEF_FINAL),
     npcMagic, additionalAtk: ca.get(Attr.ADDITIONAL_ATK), additionalMatk: ca.get(Attr.ADDITIONAL_MATK),
@@ -137,7 +132,7 @@ export function buildModifiers(c: Combatant, t: Combatant, attackElement: number
   };
 }
 
-function targetClassBonus(c: Combatant, t: Combatant): number {
+export function targetClassBonus(c: Combatant, t: Combatant): number {
   const ca = c.attrs, ta = t.attrs;
   if (t.kind === 'monster') return 1 + pct(ca.get(t.isBoss ? Attr.BOSS_DAM : Attr.MONSTER_DAM));
   if (c.kind === 'player') return 1 + pct(ca.get(Attr.PLAYER_DAM)) - pct(ta.get(Attr.PLAYER_RES));
@@ -173,8 +168,22 @@ function jobCounter(c: Combatant, t: Combatant): number {
   return (vs ? pct(c.attrs.get(vs[0])) : 0) - (from ? pct(t.attrs.get(from[1])) : 0);
 }
 
-/** DamageCalculator.PvpDamProcess (DC:1464-1707): one global multiplier. */
-export function globalMultiplier(c: Combatant, t: Combatant, kind: 'normal' | 'physical' | 'magic'): number {
+/** One factor of the PvE/PvP chain with its plain-words meaning. */
+export interface GlobalFactor {
+  label: string;
+  value: number;
+  why: string;
+}
+
+/** Debuffs that raise the finished damage (type 11 scripts CommonFinalBehitDamageChange, ChangMaoCiJiDamageUp). */
+export function damageTakenFactors(t: Combatant): GlobalFactor[] {
+  return ([[Attr.LEX_AETERNA_TAKEN, 'Lex Aeterna'], [Attr.SPEAR_STAB_TAKEN, 'Spear Stab']] as const)
+    .filter(([attr]) => t.attrs.get(attr))
+    .map(([attr, name]) => ({ label: `${name} on the target`, value: 1 + pct(t.attrs.get(attr)), why: 'This debuff raises the damage after everything else.' }));
+}
+
+/** DamageCalculator.PvpDamProcess (DC:1464-1707): the factors of the global multiplier, in order. */
+export function globalFactors(c: Combatant, t: Combatant, kind: 'normal' | 'physical' | 'magic'): GlobalFactor[] {
   const ca = c.attrs, ta = t.attrs;
   const pvp = c.kind === 'player' && t.kind === 'player';
   const base = !pvp ? 1 : kind === 'normal' ? 0.7 : kind === 'magic' ? 0.3 : 0.6;
@@ -204,5 +213,30 @@ export function globalMultiplier(c: Combatant, t: Combatant, kind: 'normal' | 'p
   // armor/job counters only exist between players (monsters have no armor class or job).
   // PvpDamHuiLiu (honorary title level, DC:1442-1462) is left out: not part of the ROC calculator.
   const counters = pvp ? Math.max(0.35, armorFactor(c, t) + jobCounter(c, t)) : 1;
-  return base * damUpFinal * (1 + attrUp) * counters * newDamUp * soul * emblem * outfit;
+  const [mode, boost] = pvp ? ['PvP', 'PvP DMG Bonus'] : ['PvE', 'PvE DMG Bonus'];
+  return [
+    ...(pvp ? [{ label: 'Player against player', value: base, why: 'The game cuts all damage between players by a fixed share.' }] : []),
+    { label: kind === 'magic' ? 'Magic Penetration' : 'Physical Penetration', value: damUpFinal,
+      why: `The attacker's ${kind === 'magic' ? 'Magic Penetration' : 'Physical Penetration'} minus the target's Resilience.` },
+    { label: boost, value: 1 + attrUp, why: `The attacker has ${ca.get(pvp ? Attr.PVP_DAM : Attr.PVE_DAM)} points of ${boost} and the target ${ta.get(pvp ? Attr.PVP_RES : Attr.PVE_RES)} points of ${mode} DMG Reduction. More points give less and less.` },
+    ...(pvp ? [{ label: 'Armor type and job bonus', value: counters, why: 'Bonuses and reductions between armor types and jobs.' },
+    { label: 'PvP Fatality', value: newDamUp, why: "The attacker's PvP Fatality against the target's PvP Bulwark." }] : []),
+    { label: 'Soul Force', value: soul, why: "The attacker's Soul Force Mastery against the target's Soul Force Resistance." },
+    { label: 'Rune Coin DMG', value: emblem, why: "The attacker's Rune Coin DMG minus the target's Rune Coin Resistance." },
+    { label: 'Final DMG Bonus', value: outfit, why: "The attacker's Final DMG Bonus minus the target's Final DMG Reduction." },
+  ];
 }
+
+/** PetPvpDamProcess (damage_calculator_oversea.lua): pets skip penetration, Soul Force, runes and the target's reductions. */
+export function petGlobalFactors(c: Combatant, t: Combatant, kind: 'normal' | 'physical' | 'magic'): GlobalFactor[] {
+  const ca = c.attrs;
+  const pve = t.kind === 'monster' ? ca.get(Attr.PVE_DAM) : 0;
+  return [
+    ...(isPvp(c, t) ? [{ label: 'Pet against player', value: kind === 'magic' ? 0.3 : 0.7, why: 'The game cuts pet damage against players by a fixed share.' }] : []),
+    { label: 'Pet gear PvP bonus', value: Math.min(1 + pct(ca.get(Attr.PET_IGNORE_PVP_RES)), 2), why: "From the pet's exclusive gear, at most double damage." },
+    { label: 'PvE DMG Bonus', value: 1 + (pve ? pve / (pve + 8000) : 0), why: `The pet has ${pve} points of PvE DMG Bonus. More points give less and less.` },
+  ];
+}
+
+export const globalMultiplier = (c: Combatant, t: Combatant, kind: 'normal' | 'physical' | 'magic'): number =>
+  globalFactors(c, t, kind).reduce((p, f) => p * f.value, 1);
