@@ -5,12 +5,12 @@ A damage calculator for Ragnarok Origin Classic, built from the game client's ow
 Set up a build, pick a target (a monster or another player build) and an attack or skill. The calculator shows the
 damage per cast, the critical range, hit and crit chances, and the time it takes to bring the target to 0 HP.
 
-**Data version:** game client 1.2.3.153 (hot update of 2026-12-18), extracted 2026-12-20.
+**Data version:** game client 1.2.3.158, extracted 2026-12-30.
 
 ## Features
 
 - **Calculator:** a full build editor (job, stats, gear, cards, feathers, passives, pet, account systems), a monster
-  or player target, the attack, and a result with a factor-by-factor breakdown.
+  or player target, the attack, and a result with a step-by-step explanation and a check against the game.
 - **Monsters:** every monster with its final stats and skills; send one to the calculator as the target.
 - **Player and monster skills:** search and filter every skill, with its element source and damage script.
 - **Stalker Copy:** which monster teaches which skill to a Stalker.

@@ -179,7 +179,7 @@ export function activeEffects(build: PlayerBuild, cat: Catalog): ActiveEffect[] 
       for (const e of cat.cardById.get(id)?.effects ?? []) out.push({ effectId: e.effectId });
     }
   }
-  for (const p of build.sources['buff'] ?? []) out.push(+p.optionId);
+  for (const p of build.sources['buff'] ?? []) out.push(parseInt(p.optionId, 10));
   return out;
 }
 
@@ -200,17 +200,20 @@ export function wornEffects(build: PlayerBuild, cat: Catalog): { effectId: numbe
   return out;
 }
 
-/** Picks from every stat-source panel (mount, feather, astrocore, pet, buffs, ...). */
-export function sourceContributions(build: PlayerBuild, cat: Catalog): SourceContribution[] {
-  const out: SourceContribution[] = [];
-  for (const kind of STAT_SOURCE_KINDS) {
+/** Picks from every stat-source panel (mount, feather, astrocore, pet, buffs, ...) that the build may use. */
+function activePicks(build: PlayerBuild, cat: Catalog): { option: StatOption; amount: number }[] {
+  return STAT_SOURCE_KINDS.flatMap((kind) => {
     const byId = cat.sourceOptionById.get(kind.key);
     const allowed = kind.availableFor?.(build, cat) ?? (() => true);
-    for (const p of build.sources[kind.key] ?? []) {
-      const opt = byId?.get(p.optionId);
-      if (opt && allowed(opt)) out.push({ label: opt.name, attrs: opt.resolve(p.amount) });
-    }
-  }
+    return (build.sources[kind.key] ?? []).flatMap((p) => {
+      const option = byId?.get(p.optionId);
+      return option && allowed(option) ? [{ option, amount: p.amount }] : [];
+    });
+  });
+}
+
+export function sourceContributions(build: PlayerBuild, cat: Catalog): SourceContribution[] {
+  const out = activePicks(build, cat).map(({ option, amount }) => ({ label: option.name, attrs: option.resolve(amount) }));
   if (build.extraAttrs.length) out.push({ label: 'Manual attributes', attrs: build.extraAttrs });
   return out;
 }
@@ -253,7 +256,11 @@ export function playerCombatant(
   // scripted entries read final stats, so they are resolved on a first pass and the sheet is rebuilt with them
   // shortcut: one re-pass; an entry whose bonus moves the stat another entry reads is not iterated to a fixed point
   const first = sheetOf(contributions);
-  const entries = entryEffectContributions(build, cat, (a) => first.get(a));
+  const stat: StatReader = (a) => first.get(a);
+  const entries = [
+    ...entryEffectContributions(build, cat, stat),
+    ...activePicks(build, cat).flatMap(({ option: o }) => (o.scaled ? [{ label: o.name, attrs: o.scaled.resolve(stat) }] : [])),
+  ];
   contributions.push(...entries);
   const s = entries.length ? sheetOf(contributions) : first;
 
@@ -360,8 +367,7 @@ export function petCombatant(build: PlayerBuild, cat: Catalog): Combatant | null
   const attrs = petAttrs(raw, cat.jobTables.PetStatAmplifier ?? {});
   const star = pet.stars[0];
   return {
-    // pet units take the PvE damage chain here: PetPvpDamProcess (damage_calculator_oversea.lua) is not ported
-    kind: 'monster', name: pet.name, attrs, level: pick.level, job: 0,
+    kind: 'pet', name: pet.name, attrs, level: pick.level, job: 0,
     race: star?.race ?? pet.race, size: star?.size ?? pet.size, element: star?.element ?? pet.element,
     weaponType: 0, weaponElement: star?.element ?? pet.element, isBoss: false,
   };

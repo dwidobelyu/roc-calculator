@@ -124,14 +124,22 @@ main { padding: 1rem; width: 100%; max-width: 100rem; margin: 0 auto; }
 .column-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; min-height: 3rem; margin-bottom: 0.75rem; }
 .column-head h2 { margin: 0; }
 .column-head .segmented { margin: 0; }
+/* the scenario decides every column's role, so it sits above the columns and each column names its role */
+.scenario-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 1rem; }
+.scenario-bar .sub-head { margin: 0; }
+.scenario-bar .segmented { margin: 0; }
+.share-link { margin-bottom: 1rem; }
+.role { color: var(--muted); font-size: 0.875rem; }
+.matchup { margin: 0 0 0.75rem; }
 .status-line { margin: 0 0 0.5rem; min-height: 0; }
 .status-line:empty { margin: 0; }
 /*
  * Player vs player: both build columns become subgrids of one shared row track, so "Equipment" sits level with
- * "Equipment", "Mount" with "Mount", and so on, whichever panels are open. 24 rows > the editor's child count.
+ * "Equipment", "Mount" with "Mount", and so on, whichever panels are open. The row count must stay above the
+ * editor's child count + 2 (24 + 2 now): children without a row of their own land on top of each other.
  */
 @media (min-width: 56.25em) {
-  .columns.paired { grid-template-rows: repeat(24, auto); row-gap: 0; }
+  .columns.paired { grid-template-rows: repeat(40, auto); row-gap: 0; }
   .columns.paired .build-column { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; }
   .columns.paired .build-column > app-build-editor { grid-row: 2 / -1; display: grid; grid-template-rows: subgrid; }
   .columns.paired .build-column > app-build-editor > * { min-width: 0; }
@@ -248,10 +256,25 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .result + .result { margin-top: 0.75rem; }
 .ttk { margin: 0.25rem 0; font-size: 1.25rem; font-weight: 700; }
 .note { margin: 0.5rem 0; padding: 0.5rem 0.625rem; border-left: 0.1875rem solid var(--muted); background: var(--bg); font-size: 0.875rem; }
-.breakdown { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-.breakdown th, .breakdown td { text-align: left; padding: 0.25rem 0.375rem; border-bottom: var(--hair) solid var(--line); }
-.breakdown td.num { text-align: right; }
-.breakdown td:last-child { white-space: nowrap; }
+/* damage steps: label and value on one line, the reason and the running total under them */
+.stage { margin-top: 1rem; padding-top: 0.75rem; border-top: var(--hair) solid var(--line); }
+.stage-title { margin: 0; font-size: 0.9375rem; font-weight: 700; }
+.stage p { margin: 0.25rem 0; }
+.steps { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+.steps li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 0.75rem;
+  padding: 0.5rem 0; border-top: var(--hair) dotted var(--line);
+}
+.step-label { font-weight: 600; }
+.step-value { text-align: right; font-weight: 600; }
+.step-why { color: var(--muted); font-size: 0.8125rem; grid-column: 1 / -1; }
+.step-total { grid-column: 1 / -1; text-align: right; }
+.step-end { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 0.75rem; margin: 0.5rem 0; padding-top: 0.5rem; border-top: var(--hair) solid var(--ink); }
+.step-end strong { color: var(--accent); }
+.tag { padding: 0 0.25rem; border: var(--hair) solid var(--muted); border-radius: var(--radius); color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+.check-list { margin: 0.5rem 0; padding-left: 1.25rem; }
+.check-list li { margin-bottom: 0.75rem; }
+.check-list .stats { margin: 0.375rem 0; }
 
 .empty, .state-box { padding: 1.5rem; text-align: center; color: var(--muted); border: var(--hair) dashed var(--line); border-radius: var(--radius); }
 .state-box .button { margin-top: 0.5rem; }

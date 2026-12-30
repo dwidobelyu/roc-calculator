@@ -2,14 +2,14 @@ import { DecimalPipe, PercentPipe } from '@angular/common';
 import { Component, input } from '@angular/core';
 import { DamageResult } from '../../core/models/combat.models';
 
-/** Damage range the target takes, roll chances and the full list of multipliers behind the number. */
+/** Damage range the target takes and its roll chances. */
 @Component({
   selector: 'app-result-panel',
   imports: [DecimalPipe, PercentPipe],
   template: `
     @let r = result();
     <div class="result" aria-live="polite">
-      <p class="result-label">Damage taken per cast ({{ r.formulaName }})</p>
+      <p class="result-label">Damage per cast ({{ r.formulaName }})</p>
       <p class="damage">
         <span class="num">{{ r.normal.min | number }}</span>
         <span class="damage-sep">to</span>
@@ -30,21 +30,6 @@ import { DamageResult } from '../../core/models/combat.models';
       @for (n of r.notes; track n) {
         <p class="note">{{ n }}</p>
       }
-      <details class="panel">
-        <summary><span class="panel-title">How this number was built</span></summary>
-        <table class="breakdown">
-          <thead><tr><th scope="col">Factor</th><th scope="col">Value</th><th scope="col">Source</th></tr></thead>
-          <tbody>
-            @for (b of r.breakdown; track b.label) {
-              <tr>
-                <td>{{ b.label }}</td>
-                <td class="num">{{ b.value | number: '1.0-4' }}</td>
-                <td>{{ b.source === 'game' ? 'Game code' : 'Inferred' }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </details>
     </div>
   `,
 })

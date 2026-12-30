@@ -122,7 +122,7 @@ export interface Catalog {
   /** Full equip-buffs.json rows (description and effect scripts) for the item lists. */
   equipBuffById: Map<number, EquipBuff>;
   /** Card album (deposit) bonus by card id (card-deposit.json); "+" cards use their base card id. */
-  cardDeposit: Map<number, StatBonus[]>;
+  cardDeposit: Map<number, MasterEntry>;
   /** Enchant lines; filter them per item and job with enchantOptionsFor. */
   enchantOptions: EnchantOption[];
   /** Card level bonus tables (CardUp) and Inscription gems for Legendary Ornament accessories. */
@@ -273,7 +273,7 @@ export class CatalogService {
       enhanceBySlot: new Map(enhance.map((r) => [r.slot ?? r.id, r.levels])),
       equipBuffAttrs: new Map(buffs.map((b) => [b.id, buffAttrsOf(b)] as const).filter(([, a]) => a.length)),
       equipBuffById: new Map(buffs.map((b) => [b.id, b])),
-      cardDeposit: new Map(deposit.map((e) => [e.id, e.attrs ?? []])),
+      cardDeposit: new Map(deposit.map((e) => [e.id, e])),
       sourceOptions,
       sourceOptionById: new Map([...sourceOptions].map(([k, opts]) => [k, new Map(opts.map((o) => [o.id, o]))])),
     };

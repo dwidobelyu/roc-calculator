@@ -1,6 +1,7 @@
 import { Attr, pct } from '../models/attr';
 import { Combatant, DamageResult } from '../models/combat.models';
 import { SkillEntry, SkillLevel } from '../models/master-data.models';
+import { isPvp } from './damage/damage-modifiers';
 
 /** Time per action, damage per second and time until the target reaches 0 HP. Seconds throughout. */
 export interface CombatTiming {
@@ -38,7 +39,7 @@ export function calculateTiming(
   targetHp: number | null,
 ): CombatTiming {
   const a = attacker.attrs;
-  const pvp = attacker.kind === 'player' && target.kind === 'player';
+  const pvp = isPvp(attacker, target);
   const notes: string[] = [];
 
   const castFixed = Math.max(0, pct(a.get(Attr.CT_FIXED_FINAL)) + (pvp ? level.pvpCastFixed : level.castFixed)) *

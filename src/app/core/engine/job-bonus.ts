@@ -17,8 +17,12 @@ export function jobLevelOffset(data: JobBonusData, jobId: number): number {
   return data.jobChangeLevel.filter((l) => l < max).at(-1) ?? 0;
 }
 
-/** Job-level bonus stats of a job at a job level (the last row reached). */
+/**
+ * Job-level bonus stats of a job at a job level (the last row reached). A level below the job's own range (a new
+ * build stores 1) counts as the job's first level: the job is only reached after the levels before it.
+ */
 export function jobBonusAttrs(data: JobBonusData, jobId: number, jobLevel: number): StatBonus[] {
+  jobLevel = Math.max(jobLevel, jobLevelOffset(data, jobId) + 1);
   let attrs: StatBonus[] = [];
   for (const row of data.bonus[jobId] ?? []) {
     if (row.jobLevel > jobLevel) break;

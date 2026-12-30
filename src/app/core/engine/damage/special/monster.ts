@@ -1,6 +1,7 @@
 import { Attr } from '../../../models/attr';
 import { DamageModifiers, globalMultiplier } from '../damage-modifiers';
 import { DamageFormula, FormulaContext, SkillInput, StateInput, magicCore, magicTotal, physicalCore } from '../formula';
+import { gearDamage } from '../gear-damage';
 import { SpecialFormula, ca, magicMod, stalkerSwap, ta, wmod } from './common';
 
 type Kind = 'physical' | 'magic';
@@ -8,11 +9,10 @@ type Kind = 'physical' | 'magic';
 const hpMax = (ctx: FormulaContext) => ta(ctx, Attr.MAX_HP_FINAL);
 const pvpdam = (ctx: FormulaContext, kind: Kind) => globalMultiplier(ctx.attacker, ctx.target, kind);
 
-// These scripts have no TempAddDam term, so the fight-temp extra damage is removed from the shared cores.
 const physPart = (m: DamageModifiers, s: SkillInput, F: number) =>
-  physicalCore({ ...m, tempAddPhys: 0 }, s) * F + m.additionalAtk;
+  physicalCore(m, s) * F + m.additionalAtk;
 const magPart = (m: DamageModifiers, s: SkillInput, F: number) =>
-  magicCore({ ...m, tempAddMagic: 0 }, s) * F + m.additionalMatk;
+  magicCore(m, s) * F + m.additionalMatk;
 
 /** Target jobs whose HP% part is halved when the caster is an MVP (DC:3053, DC:3087). */
 const MVP_HALF_JOBS = [2201, 2202, 2203, 3101, 3102, 3103, 7201, 7202, 7203, 7211, 7212, 7213];
@@ -97,19 +97,30 @@ export const MONSTER_FORMULAS: readonly DamageFormula[] = [
     state: [toggle('buff59502', 'Target has buff 59502', 'The explosion deals no damage while it is active.')],
     raw: (m, s, F, ctx) => (ctx.state['buff59502'] ? 0 : hpMax(ctx) * s.skillPer * m.element),
   }),
+  /** DC:8507 MonsterBoom halved by target buff 39774. */
+  new SpecialFormula({
+    script: 'MonsterBoomYiJi', label: 'Max HP explosion', kind: 'physical', flee: 'none', global: false,
+    state: [toggle('buff39774', 'Target has buff 39774', 'The explosion deals half damage while it is active.')],
+    raw: (m, s, F, ctx) => hpMax(ctx) * s.skillPer * m.element * (ctx.state['buff39774'] ? 0.5 : 1),
+  }),
+  /** DC:8576 Max HP explosion without the element table; skipped: target buff 46015 (x100, always lethal). */
+  new SpecialFormula({
+    script: 'MonsterBoomXiuLuoCheng', label: 'Max HP explosion', kind: 'physical', flee: 'none', global: false,
+    raw: (m, s, F, ctx) => hpMax(ctx) * s.skillPer,
+  }),
   /** DC:8118 Fire Ball: the MATK part x0.75 beyond 1.5 m from the centre; no additional magic damage. */
   new SpecialFormula({
     script: 'FireBall', label: 'Fire Ball', kind: 'magic', flee: 'none',
     state: [toggle('far', 'Target farther than 1.5 m', 'Outer ring of the blast: the MATK part deals 75%.')],
     // skipped: damage_suppress_ratio_ (server value)
-    raw: (m, s, F, ctx) => magicCore({ ...m, tempAddMagic: 0 }, s) * F * (ctx.state['far'] ? 0.75 : 1) + s.skillNum * F,
+    raw: (m, s, F, ctx) => magicCore(m, s) * F * (ctx.state['far'] ? 0.75 : 1) + s.skillNum * F,
   }),
   /** DC:8284 Summoned-monster fire: (MATK + flat) x modifiers x ratio x target class; no MDEF at all. */
   new SpecialFormula({
     script: 'HuoZhuGongJi', label: 'Summon fire attack', kind: 'magic', flee: 'none',
-    // skipped: owner buff 67615 rate and EQUIP_WZHY fight temp (owner gear); the caster must have an owner in the game
+    // skipped: owner buff 67615 rate; the caster must have an owner in the game
     raw: (m, s, F) =>
-      Math.max((m.matk + m.weaponMatk + s.skillNum) * magicMod(m) * s.skillPer * m.npcMagic, 0) * F + m.additionalMatk,
+      Math.max(((m.matk + m.weaponMatk + s.skillNum) * magicMod(m) * s.skillPer + gearDamage(m)) * m.npcMagic, 0) * F + m.additionalMatk,
   }),
   /** DC:8328 Storm Gust: generic magic; 0 against a target in buff state 301. */
   new SpecialFormula({

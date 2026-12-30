@@ -1,6 +1,6 @@
 import { Attr, pct } from '../../../models/attr';
 import { FormulaContext, StateInput, magicTotal, physicalTotal } from '../formula';
-import { SpecialFormula, buffToggle, ca, effectId, per, skillCrit, st, ta } from './common';
+import { SpecialFormula, buffToggle, ca, effectId, learned, per, raisedTotal, skillCrit, st, ta } from './common';
 
 /**
  * Scripts on CalculatePhysicalSkillCanCriDamageBase whose crit para comes from a caster buff. Without the buff
@@ -32,8 +32,13 @@ const CHILI_STACKS: StateInput = {
 const CHILI_PLUS = buffToggle('chiliPlus', 'Extra stacks buff active (+5)', 'Buff 4203127');
 const CHILI_EQUIP = buffToggle('chiliEquip', 'Equipment bonus buff active', 'Buff 4203126 (EQUIP_DDKY_SKILL)');
 
+const SONIC_ACCELERATION = 510104, RED_CUT_PRECISION = 510116;
+/** SkillTable "Damage" by level (passive-skills data): the raise each passive gives its skill. */
+const SONIC_ACCELERATION_RATE = [0, 300, 400, 600, 700, 800, 900, 1100, 1400, 1700, 2000];
+const RED_CUT_PRECISION_RATE = [0, 500, 800, 1100, 1500, 2000, 2500, 3000, 3500, 4000, 4500];
+
 export const PHYSICAL_CRIT_FORMULAS: readonly SpecialFormula[] = [
-  /** DC:13324 Ranger shots: para 0.6 with the crit buff, 1 with its upgrade; skipped equip ZHNS flat. */
+  /** DC:13324 Ranger shots: para 0.6 with the crit buff, 1 with its upgrade; */
   buffCrit('YouXiaSkillCalcCri', 'Ranger shot', [RANGER_CRIT, RANGER_CRIT_UP], (ctx) =>
     st(ctx, RANGER_CRIT) ? (st(ctx, RANGER_CRIT_UP) ? 1 : 0.6) : 0),
   /** DC:13370 Cart Smash: para 0.6 (0.7 upgraded) with target buff 5073 + buff 4202341; skipped EQUIP_BKZF flat. */
@@ -41,7 +46,7 @@ export const PHYSICAL_CRIT_FORMULAS: readonly SpecialFormula[] = [
     st(ctx, CART_MARK) && st(ctx, CART_CRIT) ? (st(ctx, CART_CRIT_UP) ? 0.7 : 0.6) : 0),
   /** DC:13437 Hundred Spears: para 0.7 with buff 21037. */
   buffCrit('JiSuChuoCi', 'Hundred Spears', [SPEAR_CRIT], (ctx) => (st(ctx, SPEAR_CRIT) ? 0.7 : 0)),
-  /** DC:13467 Crescent Slasher: para 1 with buff 4203152 (skills 220315/1010509/1010510); skipped EQUIP_MDTS flat. */
+  /** DC:13467 Crescent Slasher: para 1 with buff 4203152 (skills 220315/1010509/1010510); */
   buffCrit('HuangJiaWeiShiSkillCalcCri', 'Crescent Slasher', [CRESCENT_CRIT], (ctx) =>
     [220315, 1010509, 1010510].includes(skillOf(ctx)) && st(ctx, CRESCENT_CRIT) ? 1 : 0),
   /**
@@ -52,19 +57,21 @@ export const PHYSICAL_CRIT_FORMULAS: readonly SpecialFormula[] = [
     [320304, 320306].includes(skillOf(ctx)) && st(ctx, TIGER_CRIT) ? 1 : 0),
   /** DC:15820 Rolling Cutter: para 1 with buff 3218. */
   buffCrit('AnCiCalcCri', 'Rolling Cutter', [ROLLING_CRIT], (ctx) => (st(ctx, ROLLING_CRIT) ? 1 : 0)),
-  /** DC:8683 Sonic Blow: crit from SkillEffectTable cripro/cripara; skipped skill 510104 damage bonus. */
+  /** DC:8781 Sonic Blow: crit from SkillEffectTable cripro/cripara; Sonic Acceleration raises the damage. */
   new SpecialFormula({
     script: 'YinSuTouZhi', label: 'Sonic Blow', kind: 'physical', flee: 'skill', canCrit: true,
-    raw: (m, s, F) => physicalTotal(m, s, F),
+    raw: (m, s, F, ctx) => raisedTotal(m, s, F, pct(SONIC_ACCELERATION_RATE[learned(ctx, SONIC_ACCELERATION)] ?? 0)),
     critChance: (ctx) => skillCrit(ctx, ctx.config['cripro'] ?? 0, (ctx.config['cripara'] ?? 0) / 10000),
   }),
   /**
-   * DC:8732 Red Cut: buff 4102412 switches to the crit base with SkillEffectTable cripro/cripara; skipped skill 510116
-   * bonus and buff 156.
+   * DC:8732 Red Cut: buff 4102412 switches to the crit base with SkillEffectTable cripro/cripara; Red Cut
+   * Precision raises the damage. Skipped: buffs 156 and 3039.
    */
   new SpecialFormula({
     script: 'ShenHongQieGe', label: 'Red Cut', kind: 'physical', flee: 'skill', canCrit: true, state: [RED_CUT],
-    raw: (m, s, F) => physicalTotal(m, s, F),
+    // the crit branch drops the MATK part of the gear rates (DC:8933)
+    raw: (m, s, F, ctx) => raisedTotal(st(ctx, RED_CUT) ? { ...m, gearMag: 0 } : m, s, F,
+      pct(RED_CUT_PRECISION_RATE[learned(ctx, RED_CUT_PRECISION)] ?? 0)),
     // DC:822 CriDamageResultShenHongQieGe: 1.2 x (1 + 0.3 x (crit dmg - crit def)); m.critMultiplier is 1.5 x (1 + that)
     critMultiplier: (m) => 1.2 * (1 + 0.3 * (m.critMultiplier / 1.5 - 1)),
     critChance: (ctx) => st(ctx, RED_CUT)

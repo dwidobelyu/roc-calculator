@@ -1,7 +1,8 @@
 import { Attr, pct } from '../../../models/attr';
 import { StateInput, magicTotal } from '../formula';
+import { gearDamage } from '../gear-damage';
 import {
-  SP_PCT, SpecialFormula, TARGET_SP_PCT, buffToggle, ca, currentSp, effectId, magicMod, npcTerms, per, skillCrit, st,
+  SP_PCT, SpecialFormula, TARGET_SP_PCT, buffToggle, ca, copiedSpell, currentSp, effectId, magicMod, npcTerms, per, skillCrit, st,
   stalkerSwap,
 } from './common';
 
@@ -31,7 +32,6 @@ const SUMMON_OWNER = buffToggle('ownerBuff', 'Owner summon buff active', 'Owner 
 const SOUL_BREAKER_SIZE = buffToggle('sizeIgnore', 'Buff 1175 active', 'Buff 1175: weapon-vs-size counts as 100%');
 
 /** Varetyr Spear and other summon spells whose first part is 0 without the owner's buff 4203168. */
-const SHENGQIANG_SWAP = [400002, 410104, 420105, 520236, 520242, 520262, 410116];
 const SHENGQIANG_YYS = [420310, 420311, 420313, 420314, 420316, 420317, 420319, 420320];
 
 export const MAGIC_FORMULAS: readonly SpecialFormula[] = [
@@ -56,12 +56,12 @@ export const MAGIC_FORMULAS: readonly SpecialFormula[] = [
   }, 'none', [SN_ECHO]),
   /** DC:10491 Jupitel Thunder. */
   magic('LeiMingShu', 'Jupitel Thunder', (m, s, F, ctx) => magicTotal(stalkerSwap(m, ctx), s, F)),
-  /** DC:4113 Water Ball: skipped equip WZHY flat split over the ball count. */
+  /** DC:4180 Water Ball. */
   magic('WaterBall', 'Water Ball', (m, s, F) => magicTotal(m, s, F)),
   /** DC:4072 Soul Strike: flat 40 instead of the table flat; table flat is a MDEF% bonus vs Undead; no 0 floor. */
   magic('Holyzhaohuan', 'Soul Strike', (m, s, F, ctx) => {
     const undeadUp = ctx.target.element === 9 ? 1 + s.skillNum / 10000 : 1;
-    const core = (m.matk + m.weaponMatk) * magicMod(m) * s.skillPer;
+    const core = (m.matk + m.weaponMatk) * magicMod(m) * s.skillPer + gearDamage(m);
     return Math.floor(core * m.mdef * undeadUp * m.npcMagic - m.mdefFlat) * F + 40 * F + m.additionalMatk;
   }),
   /** DC:3799 Soul Expansion: part N > 0 needs N + 1 spirits; x1.25 vs a target in White Imprison (buff 2123). */
@@ -97,7 +97,7 @@ export const MAGIC_FORMULAS: readonly SpecialFormula[] = [
   new SpecialFormula({
     script: 'StaveCrasher', label: 'Magic Crasher', kind: 'physical', flee: 'none',
     raw: (m, s, F) => {
-      const core = (m.matk + m.weaponMatk) * magicMod(m) * s.skillPer;
+      const core = (m.matk + m.weaponMatk) * magicMod(m) * s.skillPer + gearDamage(m);
       return Math.max(core * m.def * m.npcMagic - m.defFlat, 0) * F + s.skillNum * F + m.additionalMatk;
     },
   }),
@@ -106,7 +106,7 @@ export const MAGIC_FORMULAS: readonly SpecialFormula[] = [
     const n = npcTerms(m, ctx);
     const mix = (m.atk * m.def + m.weaponAtk * m.size * m.def + (m.matk + m.weaponMatk) * m.mdef) / 2;
     const npc = Math.max(n.vs + n.atkUp + n.matkUp - n.matkDown, 0.1);
-    return Math.max(mix * magicMod(m) * s.skillPer * npc - m.defFlat, 0) * F + s.skillNum * F +
+    return Math.max((mix * magicMod(m) * s.skillPer + gearDamage(m)) * npc - m.defFlat, 0) * F + s.skillNum * F +
       m.additionalAtk + m.additionalMatk;
   }),
   /** DC:14826 Chili Spear: magic crit base, crit para 1 with buff 8510. */
@@ -131,11 +131,7 @@ export const MAGIC_FORMULAS: readonly SpecialFormula[] = [
       const weaponMatk = (wuqiMatk + refine * (1 + pct(ca(ctx, Attr.WEAPON_MATK_PER_FINAL)))) * size;
       const limit = 2.5 + pct(ft('EQUIP_YCDJ_INTLIMIT') + ft('EQUIP_YCDJ_REFINEINTLIMIT'));
       const skillPer = s.skillPer + Math.min(ca(ctx, Attr.INT_FINAL) / 100 + ca(ctx, Attr.STR_FINAL) / 200, limit);
-      const physBase = 2 * m.atk + m.wuqiAtk, magBase = matk + wuqiMatk;
-      const tempAdd = pct(ft('EQUIP_WZHY_EXDAMRATE_SNAPSHOT')) * magBase + pct(ft('EQUIP_SCSZX_EXDAMRATE_SNAPSHOT')) * physBase +
-        ft('EQUIP_MSAHQ_EXDAMRATE_SNAPSHOT') * magBase + pct(ft('XJWW_EXDAMRATE_SNAPSHOT')) * physBase;
-      const core = (matk + weaponMatk) * magicMod(m) * skillPer + tempAdd;
-      return Math.max(core * m.mdef * m.npcMagic - m.mdefFlat, 0) * F + s.skillNum * F + m.additionalMatk;
+      return magicTotal({ ...m, matk, weaponMatk, wuqiMatk }, per(s, skillPer), F);
     },
   }),
   /**
@@ -145,6 +141,6 @@ export const MAGIC_FORMULAS: readonly SpecialFormula[] = [
   magic('MagicSkillCalcShengQiang', 'Summon spell', (m, s, F, ctx) => {
     const id = Math.floor(effectId(ctx) / 100);
     if (SHENGQIANG_YYS.includes(id) && ctx.segment === 0 && !st(ctx, SUMMON_OWNER)) return 0;
-    return magicTotal(SHENGQIANG_SWAP.includes(id) ? stalkerSwap(m, ctx) : m, s, F);
+    return magicTotal(copiedSpell(m, ctx), s, F);
   }, 'none', [SUMMON_OWNER]),
 ];

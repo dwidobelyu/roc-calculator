@@ -23,6 +23,8 @@ export interface MonsterTargetState {
   scaling?: DynamicScaling | null;
 }
 
+export const EMPTY_MONSTER: MonsterTargetState = { monsterId: null, sources: {}, extraAttrs: [] };
+
 /** Monster target from EntityTable, plus buffs/debuffs and manual attributes applied to it. */
 @Component({
   selector: 'app-monster-target',
