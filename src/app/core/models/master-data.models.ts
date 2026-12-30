@@ -16,6 +16,8 @@ export interface MasterEntry {
   name: string;
   attrs?: StatBonus[];
   levels?: LeveledBonus[];
+  /** card-deposit.json: MVP cards with the same group share their deposit bonuses. */
+  group?: number;
 }
 
 export interface AttrDef {

@@ -1,6 +1,7 @@
 import { Combatant } from '../../models/combat.models';
 import { SkillEntry, SkillLevel } from '../../models/master-data.models';
-import { DamageModifiers } from './damage-modifiers';
+import { DamageModifiers, GlobalFactor } from './damage-modifiers';
+import { gearDamage } from './gear-damage';
 
 /** Per-segment skill inputs from SkillEffectTable (ratio as a multiplier, flat damage). */
 export interface SkillInput {
@@ -23,7 +24,13 @@ export interface StateInput {
   default?: number;
   /** Short help text, e.g. which buff id the game checks. */
   note?: string;
+  /** Skills that read it, when a script shared by many skills checks it for a few only. */
+  skills?: readonly number[];
 }
+
+/** The inputs a formula reads for one skill. */
+export const inputsFor = (f: DamageFormula | null, skillId: number): StateInput[] =>
+  (f?.stateInputs ?? []).filter((i) => !i.skills || i.skills.includes(skillId));
 
 /** Everything a skill-specific script may read besides the shared modifiers. */
 export interface FormulaContext {
@@ -41,6 +48,17 @@ export interface FormulaContext {
   state: Readonly<Record<string, number>>;
 }
 
+/** What one call of the shared damage core used; damage-steps.ts turns it into the steps shown to the player. */
+export interface CoreTrace {
+  kind: 'physical' | 'magic';
+  m: DamageModifiers;
+  s: SkillInput;
+  withDef: boolean;
+  total: number;
+}
+
+export type GlobalFactorsOf = (ctx: FormulaContext) => GlobalFactor[];
+
 /**
  * One DamageCalculator.<DamageScript> function. Add a class implementing this and register it (generic formulas in
  * generic-formulas.ts, skill-specific ones in special/index.ts) to support another script.
@@ -54,6 +72,8 @@ export interface DamageFormula {
   readonly fleeRoll: 'normal' | 'skill' | 'none';
   /** False for true-damage formulas that ignore the PvP/global chain. */
   readonly usesGlobalMultiplier: boolean;
+  /** Optional own chain in place of the PvE/PvP chain (pets). */
+  readonly globalFactors?: GlobalFactorsOf;
   /** Damage before the global multiplier, for one float value F. */
   raw(m: DamageModifiers, s: SkillInput, F: number, ctx: FormulaContext): number;
   /** Optional hit count override when the script decides it (e.g. Pierce hits by target size). */
@@ -72,7 +92,7 @@ export const weaponModifier = (m: DamageModifiers): number =>
 
 /** Physical core (DC:1728): status ATK x2 is unmodified, the weapon part takes the modifiers; then DEF. */
 export const physicalCore = (m: DamageModifiers, s: SkillInput, withDef = true): number => {
-  const base = (2 * m.atk + m.weaponAtk * weaponModifier(m)) * s.skillPer + (m.tempAddPhys ?? 0);
+  const base = (2 * m.atk + m.weaponAtk * weaponModifier(m)) * s.skillPer + gearDamage(m);
   return withDef ? Math.max(base * m.def * m.npc - m.defFlat, 0) : Math.max(base * m.npc, 0);
 };
 
@@ -80,13 +100,19 @@ export const physicalCore = (m: DamageModifiers, s: SkillInput, withDef = true):
 export const magicCore = (m: DamageModifiers, s: SkillInput, withDef = true): number => {
   const mw = m.matk + m.weaponMatk;
   const core = mw * Math.max(1 + m.race, 0.1) * Math.max(1 + m.sizeInc, 0.1) * Math.max(m.elementBonus, 0.1) *
-    m.element * s.skillPer + (m.tempAddMagic ?? 0);
+    m.element * s.skillPer + gearDamage(m);
   return withDef ? Math.max(core * m.mdef * m.npcMagic - m.mdefFlat, 0) : Math.max(core * m.npcMagic, 0);
 };
 
 /** Shared tail of the generic paths: core x float + flat x float + additional flat damage. */
-export const physicalTotal = (m: DamageModifiers, s: SkillInput, F: number, withDef = true): number =>
-  physicalCore(m, s, withDef) * F + s.skillNum * F + m.additionalAtk;
+export const physicalTotal = (m: DamageModifiers, s: SkillInput, F: number, withDef = true): number => {
+  const total = physicalCore(m, s, withDef) * F + s.skillNum * F + m.additionalAtk;
+  m.trace?.push({ kind: 'physical', m, s, withDef, total });
+  return total;
+};
 
-export const magicTotal = (m: DamageModifiers, s: SkillInput, F: number, withDef = true): number =>
-  magicCore(m, s, withDef) * F + s.skillNum * F + m.additionalMatk;
+export const magicTotal = (m: DamageModifiers, s: SkillInput, F: number, withDef = true): number => {
+  const total = magicCore(m, s, withDef) * F + s.skillNum * F + m.additionalMatk;
+  m.trace?.push({ kind: 'magic', m, s, withDef, total });
+  return total;
+};

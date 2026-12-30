@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { cardLevelAttrs, cardMaxLevel, starSteps } from '../../core/engine/item-upgrades';
 import { Catalog, CardEntry, CatalogService } from '../../core/services/catalog.service';
+import { MasterEntry } from '../../core/models/master-data.models';
 import { AttrList } from '../../shared/components/attr-list';
 import { EffectDetail } from '../../shared/components/effect-detail';
 import { LoadState } from '../../shared/components/load-state';
@@ -80,7 +81,10 @@ const PAGE = 50;
                         <dt>Deposit bonus (card album)</dt>
                         <dd>
                           @if (deposit(cat, c); as d) {
-                            <app-attr-list [attrs]="d" [names]="cat.attrNames" />
+                            <app-attr-list [attrs]="d.attrs" [names]="cat.attrNames" />
+                            @if (d.set) {
+                              <p class="small muted">Can use the bonus of one of these cards instead: {{ d.set }}. Each bonus counts once.</p>
+                            }
                           } @else {
                             <span class="muted">No deposit bonus.</span>
                           }
@@ -178,7 +182,12 @@ export class CardListPage {
 
   protected deposit(cat: Catalog, c: CardEntry) {
     const d = cat.cardDeposit.get(c.id) ?? (c.baseCardId != null ? cat.cardDeposit.get(c.baseCardId) : undefined);
-    return d?.length ? d : null;
+    return d?.attrs?.length ? { attrs: d.attrs, set: this.depositSet(cat, d) } : null;
+  }
+
+  /** Names of the other MVP cards whose deposit bonus this card can use. */
+  private depositSet(cat: Catalog, d: MasterEntry): string {
+    return d.group ? [...cat.cardDeposit.values()].filter((x) => x.group === d.group && x.id !== d.id).map((x) => x.name.replace('Card: ', '')).join(', ') : '';
   }
 
   protected readonly cardMaxLevel = cardMaxLevel;

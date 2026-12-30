@@ -2,9 +2,10 @@ import { Attr } from '../../../models/attr';
 import { Combatant } from '../../../models/combat.models';
 import { SkillEntry } from '../../../models/master-data.models';
 import { AttrSheet } from '../../attr-sheet';
-import { DamageModifiers, buildModifiers } from '../damage-modifiers';
+import { DamageModifiers, buildModifiers, petGlobalFactors } from '../damage-modifiers';
 import { resolveFormula } from '../damage-formulas';
 import { FormulaContext, SkillInput } from '../formula';
+import { gearRates } from '../gear-damage';
 import { SPECIAL_FORMULAS } from './index';
 
 // Hand-built inputs. Generic physical with these values: (2*100 + 200) * 2 * 0.5 * 1 - 20 = 380, + 10 + 5 = 395.
@@ -38,7 +39,7 @@ describe('special damage scripts', () => {
   it('registers every script once and resolves it without approximation', () => {
     const names = SPECIAL_FORMULAS.map((x) => x.script);
     expect(new Set(names).size).toBe(names.length);
-    expect(names.length).toBe(72); // 54 player-skill scripts + 2 pet attack scripts + 16 monster scripts
+    expect(names.length).toBe(74); // 54 player-skill scripts + 2 pet attack scripts + 18 monster scripts
     for (const n of names) expect(resolveFormula(n, 1).approximated).toBe(false);
   });
 
@@ -233,15 +234,47 @@ describe('special damage scripts', () => {
   });
 });
 
-describe('game client 1.2.3.153 changes', () => {
+describe('game client 1.2.3.153 and 1.2.3.158 rules', () => {
   const generic = (script: string, type: number) => resolveFormula(script, type).formula!;
 
-  it('PhysicalSkillCalcCanCri adds only the XJWW TempAddDam term; PhysicalSkillCalc keeps the full set', () => {
-    const m = { ...M, tempAddPhys: 1000, tempAddCanCri: 40 };
-    // (400 x 2 + 40) x 0.5 - 20 = 400; + 15
-    expect(generic('PhysicalSkillCalcCanCri', 1).raw(m, S, 1, ctx())).toBeCloseTo(415);
-    // (400 x 2 + 1000) x 0.5 - 20 = 880; + 15
-    expect(generic('PhysicalSkillCalc', 1).raw(m, S, 1, ctx())).toBeCloseTo(895);
+  it('each script counts its own gear rates', () => {
+    const gear = { EQUIP_MDTS_EXDAMRATE_SNAPSHOT: 1000, XJWW_EXDAMRATE_SNAPSHOT: 500, EQUIP_WZHY_EXDAMRATE_SNAPSHOT: 2000, EQUIP_ZHNS_EXDAMRATE: 47000 };
+    const rates = (script: string, id = 1) => gearRates(script, id, 1, gear);
+    const [canCri, phys, magic, stone, blade, none] = [rates('PhysicalSkillCalcCanCri'), rates('PhysicalSkillCalc'), rates('MagicSkillCalc'),
+      rates('MagicSkillCalc', 410208), rates('PhysicalSkillCalc', 510209), rates('AsuraStrikeHMT')];
+    expect(canCri).toEqual({ gearPhys: 0.05, gearMag: 0 });
+    expect(phys.gearPhys).toBeCloseTo(0.15);
+    expect(phys.gearMag).toBeCloseTo(0.2); // only what is above 450%
+    expect(magic).toEqual({ gearPhys: 0.05, gearMag: 0.2 });
+    expect(stone.gearMag).toBeCloseTo(0.04);
+    expect([blade, none]).toEqual([{ gearPhys: 0, gearMag: 0 }, { gearPhys: 0, gearMag: 0 }]);
+    // (400 x 2 + 0.05 x (2 x 100 + 200)) x 0.5 - 20 = 390; + 15
+    expect(generic('PhysicalSkillCalcCanCri', 1).raw({ ...M, ...canCri }, S, 1, ctx())).toBeCloseTo(405);
+  });
+
+  it('1.2.3.158 skill rules: Concentrate Pierce, R.I.P. in PvP, Cart Ram, Raging Palm Strike', () => {
+    const base = 400 * 0.5; // one point of ratio is worth 200 here, then - 20 + 15
+    const crit = generic('PhysicalSkillCalcCanCri', 1), skill = generic('PhysicalSkillCalc', 1);
+    const a = unit({ [Attr.MAX_HP_FINAL]: 100000, [Attr.DEX_FINAL]: 175, [Attr.STR_FINAL]: 200 });
+    const t = unit({ [Attr.DEX_FINAL]: 100 });
+    expect(crit.raw(M, S, 1, ctx({ a, id: 220213 }))).toBeCloseTo(4 * base - 5);
+    expect(crit.raw(M, S, 1, ctx({ a, t, id: 900119 }))).toBeCloseTo(2 * base - 5);
+    expect(crit.raw(M, S, 1, { ...ctx({ a, t, id: 900119 }), pvp: true })).toBeCloseTo(2.5 * base - 5);
+    expect(skill.raw(M, S, 1, ctx({ a, id: 610205, state: { cartWeight: 5000 } }))).toBeCloseTo(2 * 1.2 * 1.2 * base - 5);
+    expect([0, 1, 2].map((segment) => skill.raw(M, S, 1, ctx({ id: 320207, segment })))).toEqual([0, 395, 0]);
+  });
+
+  it('a Stalker casts copied spells with ATK', () => {
+    // ATK 100 + weapon 200 in place of MATK 300 + 100: 300 x 2 x 0.5 - 10 = 290; + 17
+    expect(generic('MagicSkillCalc', 2).raw(M, S, 1, ctx({ a: unit({}, { job: 5203 }), id: 520242 }))).toBeCloseTo(307);
+  });
+
+  it('pets have their own chain: 70% / 30% against players, PvE DMG Bonus against monsters', () => {
+    const pet = unit({ [Attr.PVE_DAM]: 8000, [Attr.PET_IGNORE_PVP_RES]: 1000, [Attr.DEEPEN_FINAL]: 9000 }, { kind: 'pet' });
+    const total = (t: Combatant, kind: 'normal' | 'magic') => petGlobalFactors(pet, t, kind).reduce((p, x) => p * x.value, 1);
+    expect(total(unit({}, { kind: 'player' }), 'normal')).toBeCloseTo(0.77);
+    expect(total(unit({}, { kind: 'player' }), 'magic')).toBeCloseTo(0.33);
+    expect(total(unit(), 'normal')).toBeCloseTo(1.65);
   });
 
   it('MagicSkillCalc: Napalm Vulcan (410210) ratio + min(VIT, 200) / 100, other skills unchanged', () => {

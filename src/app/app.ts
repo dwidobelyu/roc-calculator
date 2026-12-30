@@ -53,7 +53,7 @@ const MENU: { path: string; label: string; exact?: boolean }[] = [
     <footer class="site-footer">
       <p class="small muted">
         Formulas and data come from the Ragnarok Origin Classic PC client (decompiled Lua and game tables).
-        The server computes some inputs natively; those are reconstructed and marked "Inferred" in each result.
+        The server computes some inputs natively; those are reconstructed and marked "estimate" in each result.
       </p>
       <p class="small muted">Version {{ version }}</p>
     </footer>

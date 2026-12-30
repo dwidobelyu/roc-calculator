@@ -2126,9 +2126,9 @@
    "id": 225,
    "enum": "ATTR_PERCENT_BOSS_DAM",
    "kind": "percent",
-   "display": "DMG vs BOSS ",
+   "display": "DMG vs BOSS",
    "attrInfo": {
-    "name": "DMG vs BOSS ",
+    "name": "DMG vs BOSS",
     "type": 2,
     "typeId": 4,
     "equipId": -1,

@@ -83,6 +83,17 @@ describe('calculateDamage', () => {
     expect(r.normal.max).toBe(Math.floor((200 + 100 * 1.75 * 0.75) * 1.03));
   });
 
+  it('Weapon Perfection removes the size penalty and Lex Aeterna doubles the finished damage', () => {
+    const atk = { [Attr.WEAPON_ATK_FINAL]: 1000 };
+    const hit = (set: Record<number, number>, target: Record<number, number>, weaponType = 1) => calculateDamage({
+      attacker: unit('player', { ...atk, ...set }, { weaponType }), target: unit('monster', target, { size: 1 }),
+      skill: normalAttack, level: normalAttack.levels[0], segment: 'all', attackerCount: 1,
+    })!.normal.max;
+    expect(hit({}, {})).toBeLessThan(1030);
+    expect(hit({ [Attr.SIZE_PENALTY_CUT]: 10000 }, {})).toBe(1030);
+    expect(hit({ [Attr.SIZE_PENALTY_CUT]: 10000 }, { [Attr.LEX_AETERNA_TAKEN]: 10000 })).toBe(2060);
+  });
+
   it('PvP applies the 0.7 normal-attack base multiplier', () => {
     const c = unit('player', { [Attr.BASE_ATK_FINAL]: 90, [Attr.WEAPON_ATK_FINAL]: 0 });
     const t = unit('player', {});
@@ -95,7 +106,7 @@ describe('calculateDamage', () => {
 describe('calculateTiming', () => {
   const sure = (min: number, max: number): DamageResult => ({
     formulaName: 'x', approximated: false, hits: 1, normal: { min, max }, critical: null,
-    perfectHitChance: 1, hitChance: 1, critChance: 0, breakdown: [], notes: [],
+    perfectHitChance: 1, hitChance: 1, critChance: 0, parts: [], panelRows: { attack: [], defense: [] }, notes: [],
   });
 
   it('30k damage per second against 60k HP takes 2 seconds', () => {

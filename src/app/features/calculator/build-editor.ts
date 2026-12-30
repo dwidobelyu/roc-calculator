@@ -96,7 +96,7 @@ const STAT_KEYS: (keyof BaseStats)[] = ['str', 'agi', 'vit', 'int', 'dex', 'luk'
           </label>
         }
         <app-number-field [label]="'Job level, as the game shows it (max ' + (maxJobLevel() - jobOffset()) + ')'" [min]="1"
-          [max]="maxJobLevel() - jobOffset()" [value]="(build().jobLevel ?? 1) - jobOffset()"
+          [max]="maxJobLevel() - jobOffset()" [value]="shownJobLevel()"
           (valueChange)="patch({ jobLevel: $event + jobOffset() })" />
         @if (hasMount()) {
           <label class="check">
@@ -197,6 +197,8 @@ export class BuildEditor {
   protected readonly maxJobLevel = computed(() => this.catalog().jobBonus.maxJobLevel[this.build().jobId] ?? 50);
   /** build.jobLevel is absolute (job-bonus.json); the field shows the job's own level like the game. */
   protected readonly jobOffset = computed(() => jobLevelOffset(this.catalog().jobBonus, this.build().jobId));
+  /** A new build stores job level 1, below the job's own range: it shows as the job's first level. */
+  protected readonly shownJobLevel = computed(() => Math.max(1, (this.build().jobLevel ?? 1) - this.jobOffset()));
   protected readonly jobMount = computed(() => defaultMount(this.catalog().mounts, this.build().jobId));
   /** Only jobs with their own base mount (VehicleTable Type 1) ride; Novice has none. */
   protected readonly hasMount = computed(() => hasJobMount(this.catalog().mounts, this.build().jobId));

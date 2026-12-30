@@ -4,14 +4,14 @@ This file describes every feature of the ROC Damage Calculator: what you can set
 result, which data file it reads, and where the calculator has to infer a value. How to run the project and how the
 code is organised is in [../README.md](../README.md).
 
-Data version: game client 1.2.3.153 (hot update of 2026-12-18), extracted 2026-12-20. File names in this document are in `public/data` unless a path says otherwise,
+Data version: game client 1.2.3.158, extracted 2026-12-30. File names in this document are in `public/data` unless a path says otherwise,
 and the counts are the sizes of those files.
 
 ## Pages
 
 | Page | Route | Purpose |
 |---|---|---|
-| Calculator | `#/` | Build a character, pick a target and an attack, read the damage. `#/?monster=<id>` opens it with that monster as the target |
+| Calculator | `#/` | Build a character, pick a target and an attack, read the damage. `#/?monster=<id>` opens it with that monster as the target; `#/?share=<text>` opens a shared fight |
 | Monsters | `#/monsters` | 1,008 field and handbook monsters and 49 event monsters (Guild League, Guild Siege, Ranked 5v5): level, rank, race, element, size; "Details" opens its final stats and skills, or send it to the calculator |
 | Equipment | `#/equipment` | Every wearable item with the rules the equipment editor uses |
 | Cards | `#/cards` | The 294 Card Handbook cards with effects and album bonus |
@@ -178,14 +178,14 @@ the panel shows what each entry grants.
 
 | Panel | Data file | What you set |
 |---|---|---|
-| Card deposit | `card-deposit.json` | Cards stored in the album (558) |
+| Card deposit | `card-deposit.json` | Cards stored in the album (295). A stored MVP card can use the bonus of another card in its group; each bonus counts once |
 | Monster Research | `monster-research.json` | Your research level; every level reached adds its bonus |
 | Mount level | `mounts.json` | One mount level for all 5 traits, trait quality, mount equipment. Hidden for jobs without a mount |
 | Astrocore | `astrocore.json` | Main star: the level of the 6 open statues (Serpenta, Sagitta, Felina, Lumia, Alvara, Divinia). Sub-star: the 3 sub-stars of each, level = stage x 10 + star |
 | Divine Armament: Seasonal | `divine-armament.json` | Permanent Stats of every season, Seasonal Stats of the current season |
 | Medals | `medals.json` | Level of each medal |
 | Guild skills | `guild-skills.json` | Level of each type 1 guild skill (4 skills) |
-| Buffs, Debuffs | `buffs-all.json`, `script-buffs.json` (7,031 buffs) | Buffs on this unit, with stack count where it applies |
+| Buffs, Debuffs | `buffs-all.json`, `script-buffs.json`, `skill-buffs.json` (player skill buffs with every stat they change) | Buffs on this unit, with stack count where it applies. Rows with the same name and effect that differ only in duration are listed once; rows that share a name show their effect |
 | Manual attributes | none | Any attribute by id and value, for anything the data does not cover |
 
 Divine Armament: Seasonal follows the in-game help text: Permanent Stats from all seasons always count, and the
@@ -193,7 +193,12 @@ current season's Seasonal Stats count everywhere (other seasons count only insid
 the calculator does not model). Each stat goes up to its cap. Two points are inferred: the current season is the
 newest one in the data (season 5), and the cap does not scale with the season level the way the game does.
 
-Buffs cover attribute buffs and scripted buffs decoded to fixed values. Stacks multiply the per-layer attributes;
+Buffs cover attribute buffs and scripted buffs decoded to fixed values. Player skill buffs (Steady Focus, Blessing,
+Angelus, Power Thrust and others) use the value with no other buff active: rune and gear upgrades of the buff are not
+added. Power Thrust and Adrenaline Rush are listed twice, because the value depends on the caster or the job. Part of
+Berserk, Charge Mode and Shield Reflect follows the total VIT of the build (not applied to monsters). Weapon Perfection
+cuts the weapon size penalty; Lex Aeterna and Spear Stab on the target raise the finished damage. Not covered: Curse,
+the ally bonus of Bonded Fate, and Shark's Eye setting gear ASPD to 0. Stacks multiply the per-layer attributes;
 that rule is inferred because the game handles stacking outside the client's script code.
 
 #### Final stats
@@ -207,6 +212,14 @@ can show where a number came from.
 Save, load and delete named builds. They live in this browser's local storage only
 (`core/services/build-storage.service.ts`). A saved build that refers to something no longer in the data (a removed
 system, an old Face item, a level on a base card) still loads; those parts are ignored.
+
+#### Share link
+
+"Copy share link" puts the whole fight in one URL: who attacks whom, your build, the monster or the opponent player in
+use, and the attack with its level and settings. Opening the link sets all of it and replaces what the page showed;
+saved builds are not touched. The text is compressed JSON (`features/calculator/share-link.ts`), not encrypted, and it
+sits after the `#`, so the browser never sends it to the server. One full build takes about 3,000 characters. On a plain
+http address other than localhost browsers block copying, so the page shows the link to copy by hand.
 
 ### Target
 
@@ -231,11 +244,14 @@ system, an old Face item, a level on a base card) still loads; those parts are i
 
 ### Result
 
-- Damage taken per cast, min to max, and the critical range when the skill can crit. Multi-hit skills also show the
+- Damage per cast, min to max, and the critical range when the skill can crit. Multi-hit skills also show the
   per-hit split.
 - Perfect-hit roll, hit chance against FLEE and crit chance.
-- "How this number was built": every factor of the formula with its value and its source, "Game code" or
-  "Inferred". The formulas live in `core/engine/damage/`.
+- "How this number was built": the calculation as numbered steps in plain words, each with its value, the reason and the
+  total after it, down to the number shown. Steps marked "estimate" use a value the game works out in native code. A
+  skill with its own formula lists the values it uses instead. The formulas live in `core/engine/damage/`.
+- "Check it in the game": the lines of Character > Details to compare first, how to test, and a field for the damage you
+  saw, which says whether it fits the normal or critical range.
 
 ### Speed and time to kill
 
@@ -330,7 +346,7 @@ needs that item at the required refine.
 - Required weapon types, and arrows per cast for arrow skills.
 - Damage script: the script name, whether it is ported or approximated with a generic formula, a plain description
   of what it computes and what it leaves out, and the line of the game's damage code it was ported from
-  (`core/engine/damage/script-docs.ts`). 51 player scripts and 16 monster scripts are ported, plus pet attacks.
+  (`core/engine/damage/script-docs.ts`). 54 player scripts and 18 monster scripts are ported, plus pet attacks.
 - Columns in player words (`core/engine/skill-summary.ts`), all at the skill's highest level and before stats, gear
   and buffs:
   - Damage at max level: for example "350% ATK + 200, 1 hit"; "Damage set by its script, 10 hits" when the script

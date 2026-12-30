@@ -41,6 +41,11 @@ export const PVP_DAM_CURVE: readonly (readonly [number, number, number])[] = [
   [3.5e-5, 1200, 0.1], [1.5e-5, 1500, 0.12], [1.75e-5, 1800, 0.15], [7.5e-6, 2100, 0.18], [0, 0, 0.2],
 ];
 
+/** Unit names by id for engine texts (same names as enums.json). */
+export const ELEMENTS = ['Neutral', 'Wind', 'Earth', 'Fire', 'Water', 'Poison', 'Holy', 'Shadow', 'Ghost', 'Undead', 'Neutral'] as const;
+export const RACES = ['Brute', 'Demi-Human', 'Demon', 'Plant', 'Undead', 'Formless', 'Fish', 'Angel', 'Insect', 'Dragon', 'Mech'] as const;
+export const SIZES = ['Medium', 'Large', 'Small'] as const;
+
 /** Weapon type names from EquipWeaponTable. */
 export const WEAPON_TYPES: Readonly<Record<number, string>> = {
   0: 'Unarmed', 1: 'Dagger', 2: 'One-handed Sword', 3: 'Two-handed Sword', 4: 'One-handed Spear',
